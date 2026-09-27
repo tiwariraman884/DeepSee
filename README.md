@@ -132,10 +132,14 @@ graph TD
 
 ### Machine Learning & Data Science
 - **Environment**: Python 3.9***REMOVED***
-- **Libraries**: Scikit-Learn, NumPy, Pandas, Pillow (PIL), Joblib
+- **Libraries**: Scikit-Learn, NumPy, Pandas, Pillow (PIL), Joblib, PyTorch, torchvision
 - **Pre-trained Models**:
   - ***REMOVED***ml/anomaly_model.pkl***REMOVED***: Isolation Forest for multi-dimensional water quality telemetry
-  - ***REMOVED***ml/species_classifier.pkl***REMOVED***: Multi-class marine life visual classifier
+  - ***REMOVED***ml/species_classifier.pt***REMOVED***: Transfer-learned MobileNetV3-Small marine life classifier (~72.6% validation accuracy)
+
+Install the ML dependencies with ***REMOVED***python -m pip install -r ml/requirements.txt***REMOVED***.
+For the CPU-only PyTorch build (no NVIDIA GPU required):
+***REMOVED***python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu***REMOVED***
 
 ---
 
@@ -145,7 +149,96 @@ graph TD
 |---|---|---|---|
 | **Water Anomaly Detection** | Isolation Forest (***REMOVED***anomaly_model.pkl***REMOVED***) | Temperature (°C), pH Level, Salinity (PSU), Dissolved Oxygen (mg/L), Turbidity (NTU) | ***REMOVED***isAnomaly: boolean***REMOVED***, ***REMOVED***status: string***REMOVED*** |
 | **Pollution Spread Forecast** | Polynomial Spread Regressor (***REMOVED***forecast_spread.py***REMOVED***) | Current Severity (1-10), Trend (***REMOVED***increasing***REMOVED***, ***REMOVED***stable***REMOVED***, ***REMOVED***decreasing***REMOVED***) | 6-hour hourly projection array ***REMOVED***[{hour, label, severity}]***REMOVED*** |
-| **Species Vision Classifier** | Feature Extractor ***REMOVED*** Classifier (***REMOVED***species_classifier.pkl***REMOVED***) | Base64-encoded RGB Image (32x32 normalized) | ***REMOVED***species: string***REMOVED***, ***REMOVED***confidence: float (0.0 - 1.0)***REMOVED*** |
+| **Species Vision Classifier** | Transfer-learned MobileNetV3-Small (***REMOVED***species_classifier.pt***REMOVED***) | Base64-encoded RGB Image (224x224, ImageNet-normalised) | ***REMOVED***species: string***REMOVED***, ***REMOVED***confidence: float (0.0 - 1.0)***REMOVED***, ***REMOVED***label***REMOVED***, ***REMOVED***displayName***REMOVED***, ***REMOVED***covered***REMOVED***, ***REMOVED***matches[]***REMOVED*** |
+
+---
+
+## 🐠 Species Dataset Utilisation
+
+The computer-vision classifier is trained on the Kaggle [***REMOVED***vencerlanz09/sea-animals-image-dataste***REMOVED***](https://www.kaggle.com/datasets/vencerlanz09/sea-animals-image-dataste)
+dataset (23 classes). That dataset is used for **three distinct purposes**, so its
+images are not just downloaded and forgotten:
+
+| Purpose | Where | Artefact |
+|---|---|---|
+| **Model training** | ***REMOVED***ml/train_species_classifier_v2.py***REMOVED*** | ***REMOVED***ml/species_classifier.pt***REMOVED*** |
+| **Quality measurement** | same script, hold-out split | ***REMOVED***ml/species_classifier_metrics.json***REMOVED*** |
+| **UI provenance** | ***REMOVED***ml/export_species_samples.py***REMOVED*** → ***REMOVED***frontend/public/species/samples/***REMOVED*** | ***REMOVED***frontend/src/data/species-samples.json***REMOVED*** |
+
+### Model accuracy
+
+The original approach (32×32 raw pixels ***REMOVED*** colour histogram → Random Forest)
+reached only **26.7%** validation accuracy, despite reporting 100% *training*
+accuracy — it was memorising. 32×32 downscaling destroys the shape cues needed
+to separate a whale from a shark.
+
+The current model fine-tunes an ImageNet-pretrained **MobileNetV3-Small** at
+224×224 with class-weighted loss and two-stage training (head, then last block):
+
+| Metric | Before | After |
+|---|---|---|
+| Validation accuracy | 26.7% | **72.6%** |
+| Macro F1 | 0.24 | **0.72** |
+| Train/val gap | 73 pts (severe overfit) | 5 pts (healthy) |
+
+Strongest classes: Otter (0.99 F1), Sea Urchins (0.94), Crabs (0.91), Starfish (0.91),
+Jellyfish (0.87), Turtle (0.82). Weakest: Eel (0.55), Fish (0.54), Sharks (0.57) —
+these are visually similar and legitimately confusable.
+
+Training takes ~25 minutes on CPU (no GPU required). Re-run with:
+***REMOVED******REMOVED******REMOVED***bash
+python ml/train_species_classifier_v2.py --epochs 6 --stage2-epochs 3 --max-per-class 400
+***REMOVED******REMOVED******REMOVED***
+
+### Runtime: resident classifier worker
+
+Loading PyTorch plus the checkpoint takes ~20s, so the model is **not** spawned per
+request. ***REMOVED***ml/classify_species_server.py***REMOVED*** runs as a long-lived process managed by
+***REMOVED***backend/src/lib/speciesWorker.ts***REMOVED***, started at boot. First request ≈10s, subsequent
+≈5s, versus ~44s if the model were reloaded every time.
+
+***REMOVED***ml/classify_species.py***REMOVED*** remains as a one-shot fallback (and still falls back again
+to the legacy ***REMOVED***.pkl***REMOVED*** if the ***REMOVED***.pt***REMOVED*** checkpoint is absent).
+
+### Python interpreter resolution
+
+The backend used to invoke bare ***REMOVED***python***REMOVED***, which fails with ***REMOVED***ENOENT***REMOVED*** when Python is
+not on PATH — and silently picks a dependency-less interpreter when several are
+installed. ***REMOVED***backend/src/lib/python.ts***REMOVED*** now resolves it in order:
+
+1. ***REMOVED***PYTHON_BIN***REMOVED*** environment variable (explicit override)
+2. A project virtualenv (***REMOVED***.venv***REMOVED*** / ***REMOVED***venv***REMOVED***)
+3. The first interpreter on PATH that can import numpy/sklearn/PIL/joblib
+4. ***REMOVED***python***REMOVED*** (last resort)
+
+Set ***REMOVED***PYTHON_BIN***REMOVED*** in ***REMOVED***.env***REMOVED*** only if the auto-detection picks the wrong interpreter.
+
+### Label mapping
+
+The model emits raw dataset class names (***REMOVED***Turtle_Tortoise***REMOVED***, ***REMOVED***Whale***REMOVED***, …), which are
+meaningless to the app taxonomy. ***REMOVED***ml/species_label_map.json***REMOVED*** bridges the two and is
+mirrored in TypeScript at ***REMOVED***frontend/src/lib/ml/species-vision.ts***REMOVED***.
+
+- 23 dataset classes → 18 app species
+- 16 species have dataset coverage; *****REMOVED***sp-005***REMOVED*** and ***REMOVED***sp-010***REMOVED*** do not**
+- 12 dataset classes (***REMOVED***Dolphin***REMOVED***, ***REMOVED***Octopus***REMOVED***, ***REMOVED***Seal***REMOVED***, …) exist in training but have no
+  app species. The API returns ***REMOVED***covered: false***REMOVED*** for these and the UI shows a
+  *category-level detection only* warning rather than inventing a match.
+- Several classes map to multiple species (***REMOVED***Whale***REMOVED*** → Blue/Humpback/Right Whale). The UI
+  lists every candidate and states that the model cannot separate them.
+
+### Reproducing the artefacts
+
+***REMOVED******REMOVED******REMOVED***bash
+python ml/download_sea_animals.py             # fetch the dataset into the kagglehub cache
+python ml/train_species_classifier_v2.py      # trains model ***REMOVED*** writes metrics JSON
+python ml/export_species_samples.py           # exports sample images into frontend/public
+***REMOVED******REMOVED******REMOVED***
+
+> ***REMOVED***export_species_samples.py***REMOVED*** exists because the Kaggle dataset lives in ***REMOVED***~/.cache/kagglehub***REMOVED***,
+> outside the Next.js build. ***REMOVED***next/image***REMOVED*** can only serve from ***REMOVED***frontend/public***REMOVED***, so a small
+> optimised selection is copied across at setup time. These are **training images, not live
+> observation footage** — the UI labels them as such.
 
 ---
 
@@ -213,10 +306,30 @@ Content-Type: application/json
 ***REMOVED******REMOVED******REMOVED***json
 {
   "status": "success",
-  "species": "Hawksbill Turtle",
-  "confidence": 0.942
+  "species": "Turtle_Tortoise",
+  "confidence": 0.942,
+  "rawLabel": "Turtle_Tortoise",
+  "label": "Turtle_Tortoise",
+  "displayName": "Turtle / Tortoise",
+  "covered": true,
+  "matches": [
+    {
+      "id": "sp-001",
+      "name": "Hawksbill Turtle",
+      "scientificName": "Eretmochelys imbricata",
+      "status": "critically_endangered",
+      "habitat": "Coral Reefs",
+      "region": "Coral Triangle",
+      "image": "/species/hawksbill-turtle.webp"
+    }
+  ]
 }
 ***REMOVED******REMOVED******REMOVED***
+
+***REMOVED***species***REMOVED*** is the raw dataset class the model emitted. ***REMOVED***matches***REMOVED*** resolves it to app
+species via ***REMOVED***ml/species_label_map.json***REMOVED***; when several species share a class they are
+all listed. ***REMOVED***covered***REMOVED*** is ***REMOVED***false***REMOVED*** for classes with no app counterpart — the UI then
+shows a category-level warning instead of a species profile.
 
 ---
 
@@ -232,10 +345,11 @@ DeepSea/
 │   └── package.json
 ├── frontend/
 │   ├── public/               # Static assets, logos, and sample species images
+│   │   └── species/samples/  # Training images exported from the Kaggle dataset
 │   ├── src/
 │   │   ├── app/              # Next.js App Router (dashboard, species, map, drones, alerts, etc.)
 │   │   ├── components/       # UI design system & AI capability cards
-│   │   │   ├── ai/           # AnomalyDetector, PollutionForecast, SpeciesClassifier
+│   │   │   ├── ai/           # AnomalyDetector, PollutionForecast, SpeciesClassifier, TrainingSamples
 │   │   │   ├── layout/       # DashboardShell, Sidebar, Topbar, BottomTabBar
 │   │   │   ├── map/          # Leaflet OceanMap integration
 │   │   │   └── ui/           # Cards, Buttons, Badges, Modals, Stats
@@ -248,13 +362,22 @@ DeepSea/
 │   └── package.json
 ├── ml/
 │   ├── anomaly_model.pkl             # Trained Isolation Forest model
-│   ├── species_classifier.pkl        # Trained Marine Vision model
+│   ├── species_classifier.pt         # Transfer-learned MobileNetV3 vision model
+│   ├── species_classifier.pkl        # Legacy scikit-learn model (fallback)
+│   ├── species_classifier_metrics.json # Validation accuracy ***REMOVED*** per-class report
+│   ├── species_label_map.json        # Kaggle class -> app species mapping
+│   ├── requirements.txt              # Python dependencies
 │   ├── ocean_sensor_data.csv         # Physical-chemical training dataset
 │   ├── predict.py                    # Anomaly detector execution script
+│   ├── predict_server.py             # Resident anomaly inference server
 │   ├── forecast_spread.py            # Spread trajectory regressor
-│   ├── classify_species.py           # Species computer vision classification script
+│   ├── classify_species.py           # Species CV classification (one-shot)
+│   ├── classify_species_server.py    # Resident species inference server
+│   ├── download_sea_animals.py       # Fetches the Kaggle species image dataset
+│   ├── export_species_samples.py     # Exports dataset samples for UI display
 │   ├── train_anomaly_detector.py     # Training script for anomaly model
-│   └── train_species_classifier.py   # Training script for vision classifier
+│   ├── train_species_classifier.py   # Legacy feature-based vision training
+│   └── train_species_classifier_v2.py # Transfer-learning vision training
 ├── .env.example
 ├── .gitignore
 ├── package.json
