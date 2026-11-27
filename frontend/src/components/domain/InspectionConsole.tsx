@@ -229,7 +229,9 @@ export function InspectionConsole() {
                       <span className="font-mono text-ocean-200/50">#{String(i ***REMOVED*** 1).padStart(2, "0")}</span> {f.label}
                     </p>
                     <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-cyan-300">
-                      {Math.round(f.confidence * 100)}%
+                      {/* Canonical fraction; ***REMOVED***> 1***REMOVED*** guard covers legacy percent
+                          rows already stored in the database. */}
+                      {Math.round(f.confidence > 1 ? f.confidence : f.confidence * 100)}%
                     </span>
                   </div>
                   <p className="mt-0.5 text-[10px] text-ocean-200/50">

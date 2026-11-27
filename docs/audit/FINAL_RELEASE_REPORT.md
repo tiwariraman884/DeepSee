@@ -177,12 +177,17 @@ provenance were already labelled and remain so.
 4. **No hardware evidence.** Nothing in this repository demonstrates a physical
    deployment.
 5. **SQLite single-writer.** Fine at prototype scale; not a clustered deployment.
+   Full analysis and mitigation: ***REMOVED***PRODUCTION_CONCERNS.md***REMOVED*** §B1.
 6. **In-memory EventBus / SSE / rate limiter.** Single process only.
 7. **Docker stack unverified at runtime** — build and start were not executed.
 8. **Vercel not supported end-to-end.** Ingestion correctly returns 503 there.
+   See ***REMOVED***PRODUCTION_CONCERNS.md***REMOVED*** §B2.
 9. **Seeded demo rows are not visually distinguished** from live measurements in
    the dashboard, map, pollution and species views.
 10. **No MFA, SSO, audit log, or managed secret store.**
+11. **No backup or restore path.** The only copy of the data is the Docker volume.
+12. **No data retention policy.** ***REMOVED***sensor_readings***REMOVED*** grows unbounded.
+   See ***REMOVED***PRODUCTION_CONCERNS.md***REMOVED*** §§B3–B5.
 
 ---
 
@@ -205,4 +210,5 @@ Before any external pilot:
 Companion reports: ***REMOVED***ISSUE_VERIFICATION.md***REMOVED***, ***REMOVED***SECURITY_VERIFICATION.md***REMOVED***,
 ***REMOVED***DEPLOYMENT_VERIFICATION.md***REMOVED***, ***REMOVED***ML_VALIDATION_REPORT.md***REMOVED***,
 ***REMOVED***FEATURE_TRUTH_MATRIX.md***REMOVED***, ***REMOVED***STABILIZATION_REPORT.md***REMOVED***,
-***REMOVED***ML_LIMITATIONS_AND_ROADMAP.md***REMOVED***, ***REMOVED***CREDENTIAL_ROTATION.md***REMOVED***.
+***REMOVED***ML_LIMITATIONS_AND_ROADMAP.md***REMOVED***, ***REMOVED***CREDENTIAL_ROTATION.md***REMOVED***,
+*****REMOVED***PRODUCTION_CONCERNS.md***REMOVED***** (database/storage analysis and mitigation plan).
