@@ -165,7 +165,12 @@ export function LazyVideo({
       initial={priority ? { opacity: 1 } : { opacity: 0 }}
       animate={{ opacity: visible ? 1 : 0 }}
       transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-      aria-label={ariaLabel}
+      // ***REMOVED***aria-label***REMOVED*** was set on this generic div, which the ARIA spec prohibits
+      // (axe: aria-prohibited-attr). Every use of LazyVideo in this app is a
+      // decorative background, so both the wrapper and the <video> are hidden
+      // from assistive tech; ***REMOVED***title***REMOVED*** keeps the descriptive text discoverable.
+      title={ariaLabel}
+      aria-hidden="true"
     >
       {visible && !error && (
         <video
@@ -176,6 +181,8 @@ export function LazyVideo({
           muted
           loop
           playsInline
+          tabIndex={-1}
+          aria-hidden="true"
           autoPlay={!reduce}
           // "auto" makes every off-screen instance (carousel × 5, backgrounds)
           // download the full file before it is even shown — "metadata" still

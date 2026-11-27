@@ -15,6 +15,8 @@ import sensorsRoutes from "../routes/sensors";
 import {
   initSensorPipeline,
   resetSensorPipelineForTests,
+  resetActiveInspectionGuard,
+  getDroneDispatcher,
   shutdownSensorPipelineForTests,
 } from "../lib/sensorPipeline";
 import { mlWorker } from "../lib/mlWorker";
@@ -107,17 +109,51 @@ describe("end-to-end: ingest → ML → alert → dispatch → inspection record
     // dispatch; ensure idle ***REMOVED*** eligible battery before the run.
     db.prepare("UPDATE drones SET status = 'idle', battery = MAX(battery, 90)").run();
     // An anomaly-predict in an earlier test starts a mission whose guard would
-    // suppress this test's dispatch — release it deterministically.
-    // NOTE: the earlier /predict anomaly is processed asynchronously
-    // (SensorConsumer awaits the ML worker), so it can publish AFTER a reset.
-    // Settle first, then drain queued EventBus redeliveries and reset again,
-    // so this test's ingest is the next dispatch. Test-only; no prod change.
-    resetSensorPipelineForTests();
-    await new Promise((r) => setTimeout(r, 1000));
+    // suppress this test's dispatch. That chain is asynchronous (SensorConsumer
+    // awaits the ML worker, then publishes ml.anomaly, then the dispatcher sets
+    // the guard), so clearing the guard once can be UNDONE by a publish that
+    // lands immediately afterwards.
+    //
+    // The loop below therefore drains first and only then settles: each round
+    // clears the guard, waits, and accepts the state only if nothing new
+    // arrived. ***REMOVED***resetActiveInspectionGuard()***REMOVED*** is called at the START of a round
+    // (not the end), so an in-flight anomaly that re-arms the guard inside the
+    // quiet window forces another round instead of being missed. This is the
+    // exact race that made the test flake intermittently.
+    const dispatcher = getDroneDispatcher();
+    // Scope every count/lookup to sensor_001. A previous suite's straggler can
+    // insert an inspection for a DIFFERENT sensor inside the polling window; an
+    // unscoped COUNT(*) then reports "new row" while the sensor_001 query
+    // returns nothing, and the test fails with a null row for no good reason.
+    const inspectionCount = () =>
+      (db.prepare("SELECT COUNT(*) c FROM drone_inspections WHERE sensor_id = ?")
+        .get("sensor_001") as any).c;
+    // Alerts are matched on the "direct" source marker so unrelated alerts from
+    // earlier suites (same location text) are never mistaken for this one.
+    const alertCount = () =>
+      (db.prepare("SELECT COUNT(*) c FROM alerts WHERE location = ? AND message LIKE ?")
+        .get("Temp Station Alpha", "%[direct]%") as any).c;
+    let settledCount = -1;
+    for (let i = 0; i < 40; i***REMOVED******REMOVED***) {
+      resetActiveInspectionGuard();
+      const c1 = inspectionCount();
+      await new Promise((r) => setTimeout(r, 200));
+      const c2 = inspectionCount();
+      if (c1 === c2 && !dispatcher?.isInspectionActive()) {
+        settledCount = c2;
+        break;
+      }
+    }
+    // Drain queued EventBus redeliveries without touching subscribers, cancel
+    // pending mission timers, and clear the guard so this ingest is next.
     eventBus.clear();
     resetSensorPipelineForTests();
+    resetActiveInspectionGuard();
 
-    const before = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const before = settledCount >= 0
+      ? settledCount
+      : inspectionCount();
+    const alertsBefore = alertCount();
 
     // ── Trigger the REAL chain through sensor ingestion ───────────────────
     // ingest → EventBus(sensor.reading) → mlWorker.predict → anomaly →
@@ -142,15 +178,27 @@ describe("end-to-end: ingest → ML → alert → dispatch → inspection record
     let latest: any = null;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 200));
-      after = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+      after = inspectionCount();
       if (after > before) {
+        // Select the row for THIS workflow: the newest inspection targeting
+        // sensor_001. "ORDER BY started_at DESC LIMIT 1" over the whole table
+        // can return an unrelated straggler dispatch (e.g. one left over from
+        // the /predict test) and compare its alert/location instead.
         latest = db.prepare(
-          "SELECT * FROM drone_inspections ORDER BY started_at DESC LIMIT 1"
-        ).get() as any;
-        break;
+          "SELECT * FROM drone_inspections WHERE sensor_id = ? ORDER BY started_at DESC LIMIT 1"
+        ).get("sensor_001") as any;
+        if (latest) break;
       }
     }
+    if (!latest) {
+      console.error("DIAG-ROW", JSON.stringify({
+        before, after,
+        rows: db.prepare("SELECT id, sensor_id, sensor_name, phase, started_at FROM drone_inspections").all(),
+        sensors: db.prepare("SELECT id, name FROM sensors").all(),
+      }));
+    }
     expect(after).toBeGreaterThan(before); // fails with count if never created
+    expect(latest).toBeTruthy();
 
     // ── Inspection assertions (selection semantics, no name hardcoding) ───
     expect(latest.phase).toBe("en_route");
@@ -175,6 +223,11 @@ describe("end-to-end: ingest → ML → alert → dispatch → inspection record
     // DB and can insert a newer alert for the same sensor between our ingest
     // and the assertion). Production links the inspection to the alert it
     // created, synchronously, so alert_id is deterministic here.
+    //
+    // The link is established by id: the dispatcher now inserts the alert row
+    // itself (see DroneDispatcher.dispatchDrone), so it cannot attach a stale
+    // unresolved alert for the same location text left by an earlier suite.
+    expect(alertCount()).toBe(alertsBefore ***REMOVED*** 1);
     expect(latest.alert_id).toBeTruthy();
     const alert = db.prepare(
       "SELECT id, type, resolved, location, category FROM alerts WHERE id = ?"

@@ -32,10 +32,14 @@ const NOTIFICATION_ITEMS: { key: keyof NotificationForm; label: string; desc: st
 ];
 
 const DEFAULT_SETTINGS: Settings = {
+  // Neutral, non-identifying defaults. These were "DeepSea Admin" /
+  // "admin@deepsea.io" / "DeepSea Research Lab", which rendered as the signed-in
+  // identity before (or instead of) a verified session loading /api/settings.
+  // Empty values show as empty; real values come from the authenticated API.
   profile: {
-    fullName: "DeepSea Admin",
-    email: "admin@deepsea.io",
-    organization: "DeepSea Research Lab",
+    fullName: "",
+    email: "",
+    organization: "",
     avatar: "",
   },
   notifications: {

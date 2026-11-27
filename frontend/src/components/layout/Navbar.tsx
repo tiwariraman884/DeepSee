@@ -6,12 +6,21 @@ import { Waves, Menu, X } from "lucide-react";
 
 export function Navbar({
   showAuth = true,
+  landmark = true,
 }: {
   showAuth?: boolean;
+  /**
+   * Emit a real <header> banner landmark. Set to false when the page already has
+   * a banner (e.g. ***REMOVED***DashboardShell***REMOVED*** renders its own) or when the navbar sits
+   * INSIDE <main> — a banner landmark nested in a main landmark is invalid and is
+   * reported by axe as "landmark-unique" / "landmark-banner-is-top-level".
+   */
+  landmark?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const Shell = landmark ? "header" : "div";
   return (
-    <header className="absolute inset-x-0 top-0 z-50">
+    <Shell className="absolute inset-x-0 top-0 z-50">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
         <Link href="/" className="flex items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/20 text-accent">
@@ -62,6 +71,6 @@ export function Navbar({
           </div>
         </div>
       )}
-    </header>
+    </Shell>
   );
 }

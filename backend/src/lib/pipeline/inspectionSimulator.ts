@@ -8,6 +8,7 @@ import { getDb } from "../../db";
 import { visionPipeline, persistVisionEvidence } from "../vision/pipeline";
 import { ensureVisionSource } from "../vision/runtime";
 import { VisionSourceType } from "../vision/types";
+import { normaliseConfidence } from "../confidence";
 
 const THREAT_LIBRARY = [
   { kind: "oil_film", label: "Oil/Chemical Film", confidence: 0.91, detail: "Iridescent surface sheen consistent with hydrocarbon contamination" },
@@ -137,7 +138,7 @@ export class InspectionSimulator {
           getDb().prepare(
             ***REMOVED***INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
-          ).run(***REMOVED***ev-${Date.now()}***REMOVED***, inspectionId, finding.kind, finding.label, finding.confidence, finding.detail, capturedAt, null, VisionSourceType.SIMULATED);
+          ).run(***REMOVED***ev-${Date.now()}***REMOVED***, inspectionId, finding.kind, finding.label, normaliseConfidence(finding.confidence), finding.detail, capturedAt, null, VisionSourceType.SIMULATED);
         } catch { /* ignore */ }
         sseManager.broadcast("inspection_finding", {
           inspectionId, droneId, droneName, ...finding, capturedAt,

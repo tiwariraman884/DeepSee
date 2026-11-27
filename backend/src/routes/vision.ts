@@ -14,6 +14,7 @@ import { ensureVisionSource, peekManagedSource, switchVisionSource } from "../li
 import { VisionError } from "../lib/vision/types";
 import { LocalVisionFrameStorage } from "../lib/vision/storage";
 import { emptyRovTelemetry } from "../lib/vision/types";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -80,7 +81,7 @@ router.get("/frames", requireAuth, (req, res) => {
     ).all(limit) as any[];
     return res.json({ frames: rows.map(frameRowToJson), total: rows.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
@@ -96,7 +97,7 @@ router.get("/frames/:frameId", requireAuth, (req, res) => {
     if (!row) return res.status(404).json({ error: "Frame not found." });
     return res.json({ frame: frameRowToJson(row) });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 

@@ -9,6 +9,7 @@ import { requireAuth } from "../lib/authMiddleware";
 import { validate } from "../lib/validate";
 import { speciesClassifySchema } from "../lib/validation";
 import { mlServiceEnabled, mlServicePost } from "../lib/mlService";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -75,7 +76,7 @@ router.get("/", requireAuth, (req, res) => {
     }));
     return res.json({ species: mapped, total: mapped.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 

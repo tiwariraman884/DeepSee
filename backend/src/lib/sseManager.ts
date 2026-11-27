@@ -13,6 +13,20 @@
 
 import type { Response } from "express";
 
+/**
+ * Hard ceiling on concurrent SSE clients per process.
+ *
+ * Each client holds a socket and a Response object open indefinitely. There was
+ * no cap: an unauthenticated client could open /api/sensors/stream in a loop
+ * until the process ran out of file descriptors or heap, taking the API down
+ * with it. 200 is comfortably above the real dashboard's needs (one or two per
+ * browser tab) and well below any descriptor limit.
+ *
+ * The route is unauthenticated by design (it is a public read-only feed), so the
+ * cap — not authentication — is what bounds the resource here.
+ */
+export const MAX_SSE_CLIENTS = Number(process.env.MAX_SSE_CLIENTS ?? 200);
+
 export interface SSEClient {
   id: string;
   res: Response;
@@ -38,8 +52,18 @@ class SSEManager {
     this.heartbeatInterval.unref?.();
   }
 
-  /** Register a new SSE client */
-  addClient(res: Response): string {
+  /** Register a new SSE client. Returns null when the connection cap is hit. */
+  addClient(res: Response): string | null {
+    if (this.clients.size >= MAX_SSE_CLIENTS) {
+      // Refuse BEFORE writing SSE headers so the caller can still send a real
+      // HTTP status (a 200 with an immediate close looks like a working stream
+      // to every EventSource client, which then retries forever).
+      console.warn(
+        ***REMOVED***[SSE] Connection refused — cap of ${MAX_SSE_CLIENTS} reached (active: ${this.clients.size})***REMOVED***
+      );
+      return null;
+    }
+
     const id = ***REMOVED***sse-${***REMOVED******REMOVED***this.clientCounter}-${Date.now()}***REMOVED***;
 
     // SSE headers

@@ -9,6 +9,7 @@ import {
   InspectionIncompleteError,
 } from "../lib/incidentReport";
 import { buildIncidentReportPdf } from "../lib/incidentReportPdf";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -104,7 +105,7 @@ router.get("/", requireAuth, (req, res) => {
     }));
     return res.json({ reports: mapped, total: mapped.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
@@ -123,7 +124,7 @@ router.get("/incidents", requireAuth, (req, res) => {
     });
     return res.json({ reports, total });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 

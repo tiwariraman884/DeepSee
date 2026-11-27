@@ -71,13 +71,20 @@ export function getPythonBin(): string {
 
   const explicit = process.env.PYTHON_BIN?.trim();
   if (explicit) {
-    if (!works(explicit)) {
-      console.warn(
-        ***REMOVED***[Python] PYTHON_BIN="${explicit}" is set but cannot import the ML dependencies. Using it anyway.***REMOVED***
-      );
+    if (works(explicit)) {
+      _resolved = explicit;
+      return _resolved;
     }
-    _resolved = explicit;
-    return _resolved;
+    // An explicit override that cannot import the ML dependencies is a
+    // misconfiguration, not an instruction to fail. Returning it anyway (the
+    // old behaviour) made the whole ML path die with ENOENT when a container
+    // declared a path that does not exist in its own image — e.g.
+    // PYTHON_BIN=/usr/local/bin/python on a Debian node image, where the
+    // interpreter is /usr/bin/python3. Warn, then fall through to discovery.
+    console.warn(
+      ***REMOVED***[Python] PYTHON_BIN="${explicit}" cannot import numpy/sklearn/PIL/joblib. ***REMOVED*** ***REMOVED***
+        "Falling back to interpreter discovery."
+    );
   }
 
   for (const candidate of venvCandidates()) {

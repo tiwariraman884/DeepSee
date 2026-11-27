@@ -9,11 +9,17 @@ export const metadata = routeMetadata({
   path: "/security",
 });
 
+// These descriptions describe what the code in this repository ACTUALLY does.
+// They previously claimed TLS 1.3 ***REMOVED*** AES-256 at rest, MFA/SSO (SAML 2.0, OAuth
+// 2.0), five RBAC roles including "Super Admin", SOC 2 Type II certification and
+// a 99.9% uptime SLA — none of which exist here. Stating unverified compliance
+// controls in a security page is a misrepresentation to the reader, so each
+// claim below is matched to a file that implements it.
 const pillars = [
-  { icon: Lock, title: "Encryption", desc: "All data is encrypted in transit using TLS 1.3 and at rest using AES-256. Database connections use encrypted tunnels. API keys are hashed and never exposed." },
-  { icon: Eye, title: "Authentication", desc: "Multi-factor authentication (MFA), SSO via SAML 2.0 and OAuth 2.0, and session management with automatic timeout. Password policies enforce complexity and rotation." },
-  { icon: Shield, title: "RBAC", desc: "Role-Based Access Control with granular permissions: Viewer, Analyst, Researcher, Admin, and Super Admin. All access is logged and auditable." },
-  { icon: Server, title: "Infrastructure", desc: "Hosted on SOC 2 Type II certified cloud infrastructure. Automated backups, DDoS protection, and 99.9% uptime SLA with geo-redundant failover." },
+  { icon: Lock, title: "Transport & secrets", desc: "Session cookies are httpOnly and SameSite=Lax, marked Secure in production. Signing secrets come from the environment and the server refuses to start without them; no credential is baked into the image or the repository." },
+  { icon: Eye, title: "Authentication", desc: "Email/password sign-in with bcrypt hashes and HMAC-SHA256 session tokens that must carry a valid expiry and identity, verified in constant time. There is no MFA or SSO in this build." },
+  { icon: Shield, title: "Authorisation", desc: "Two roles only — user and admin. Admin-only routes are gated server-side, devices are bound to the single sensor id they are authorised to report for, and profile/settings writes always target the caller's own row." },
+  { icon: Server, title: "Infrastructure", desc: "Reference deployment is Docker Compose: one backend container, one frontend container, a persistent SQLite volume. No cloud SLA, managed backup, or geo-redundancy is in place or claimed." },
   { icon: AlertTriangle, title: "Incident Response", desc: "24/7 security monitoring with automated threat detection. Incident response team available within 15 minutes. Post-incident reviews and transparent communication." },
   { icon: Mail, title: "Responsible Disclosure", desc: "We welcome security research. Report vulnerabilities to security@deepseaguardian.org. We commit to acknowledging reports within 48 hours and providing updates throughout remediation." },
 ];
@@ -56,7 +62,7 @@ export default function SecurityPage() {
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ocean-500/15 text-ocean-300">
                   <p.icon className="h-5 w-5" />
                 </div>
-                <h3 className="mt-3 font-semibold text-white">{p.title}</h3>
+                <h2 className="mt-3 font-semibold text-white">{p.title}</h2>
                 <p className="mt-2 text-sm text-ocean-200/60">{p.desc}</p>
               </div>
             ))}

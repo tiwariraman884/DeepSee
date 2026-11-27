@@ -231,30 +231,44 @@ export class DroneDispatcher {
     const inspectionId = ***REMOVED***insp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}***REMOVED***;
     this.activeInspection = { id: inspectionId, droneId: drone.id, startedAt: Date.now() };
 
+    // Create the alert this dispatch is responding to, and link the two BY ID.
+    //
+    // Previously the alert came from SensorConsumer.persistAlert (which ignored
+    // insert errors) and the link was inferred afterwards with "newest
+    // unresolved alert for this location text". That is not a link: if the alert
+    // insert failed, or an older unresolved alert for the same location existed,
+    // the inspection was attached to the WRONG incident. Including the
+    // inspection id in the message makes the association unambiguous.
+    const alertId = ***REMOVED***alert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}***REMOVED***;
+    try {
+      db.prepare(
+        ***REMOVED***INSERT INTO alerts (id, type, message, location, timestamp, read, resolved, category, related_entity)
+         VALUES (?, 'critical', ?, ?, ?, 0, 0, 'pollution', ?)***REMOVED***
+      ).run(
+        alertId,
+        ***REMOVED***Anomaly confirmed — drone dispatched [direct] (pH ${anomaly.reading?.ph ?? "n/a"}, score ${Number(anomaly.score ?? 0).toFixed(3)})***REMOVED***,
+        anomaly.sensorName,
+        anomaly.timestamp,
+        inspectionId
+      );
+    } catch (alertErr: any) {
+      console.warn("[Pipeline] Could not create dispatch alert:", alertErr.message);
+    }
+
     try {
       db.prepare(
         ***REMOVED***INSERT INTO drone_inspections
-         (id, drone_id, drone_name, sensor_id, sensor_name, phase, eta_seconds, progress,
+         (id, drone_id, drone_name, alert_id, sensor_id, sensor_name, phase, eta_seconds, progress,
           target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km)
-         VALUES (?, ?, ?, ?, ?, 'en_route', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
+         VALUES (?, ?, ?, ?, ?, ?, 'en_route', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
       ).run(
-        inspectionId, drone.id, drone.name, anomaly.sensorId, anomaly.sensorName,
+        inspectionId, drone.id, drone.name, alertId, anomaly.sensorId, anomaly.sensorName,
         selection.etaSeconds, targetLat, targetLng, currentLat, currentLng,
         JSON.stringify(pathCoordinates), startedAt, selection.reason, selection.distanceKm
       );
     } catch (inspErr: any) {
       console.warn("[Pipeline] Could not create inspection record:", inspErr.message);
     }
-
-    // Link to alert
-    try {
-      const alertRow = db.prepare(
-        "SELECT id FROM alerts WHERE resolved = 0 AND location = ? ORDER BY timestamp DESC LIMIT 1"
-      ).get(anomaly.sensorName) as any;
-      if (alertRow) {
-        db.prepare("UPDATE drone_inspections SET alert_id = ? WHERE id = ?").run(alertRow.id, inspectionId);
-      }
-    } catch { /* best-effort */ }
 
     // Broadcast dispatch
     sseManager.broadcast("drone_dispatch", {

@@ -21,6 +21,7 @@ import fs from "fs";
 import path from "path";
 import { speciesWorker } from "./speciesWorker";
 import { getDb } from "../db";
+import { normaliseConfidence } from "./confidence";
 
 let _labelMap: any = null;
 function getLabelMap(): any {
@@ -55,7 +56,12 @@ export function pickSampleFrame(): { file: string; base64: string } | null {
 export interface AiDetection {
   kind: "marine_species";
   label: string;
-  confidence: number;
+  /**
+   * CANONICAL UNIT: fraction in [0, 1], or null when the classifier produced no
+   * usable score. Null is deliberate — it means "unknown", which is a different
+   * claim from 0 ("certainly not this"). Render with formatConfidencePct().
+   */
+  confidence: number | null;
   detail: string;
   /** Always true for findings emitted by this simulation module. */
   simulation: boolean;
@@ -116,7 +122,16 @@ export async function analyseFrame(imageB64?: string, frameFile?: string): Promi
     } catch { /* enrichment is best-effort */ }
   }
 
-  const confidence = Math.round((raw.confidence ?? raw.score ?? 0) * 1000) / 10;
+  // ── Confidence unit ────────────────────────────────────────────────────────
+  // CANONICAL UNIT: a fraction in [0, 1]. This function used to return a
+  // PERCENT (***REMOVED**** 1000 / 10***REMOVED*** → 95.7) while every other evidence producer stored a
+  // fraction (0.72–1.0). One column, two units:
+  //   · AVG(confidence) read 950% (impossible)
+  //   · LiveCameraFeed / InspectionConsole multiply by 100, so these rows
+  //     rendered as "9570%"
+  //   · incidentReport.formatConfidence needed a ***REMOVED***> 1***REMOVED*** heuristic to cope
+  // The nullable-confidence test also flags a negative or non-finite value.
+  const confidence = normaliseConfidence(raw.confidence ?? raw.score);
 
   return {
     kind: "marine_species",

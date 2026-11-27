@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDb } from "../db";
 import { requireAuth } from "../lib/authMiddleware";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -33,11 +34,16 @@ router.get("/trends", requireAuth, (req, res) => {
 
     // Fallback if no readings yet
     if (trendData.length === 0) {
-      const count = (db.prepare("SELECT COUNT(*) as count FROM pollution_events").get() as any)?.count ?? 0;
+      // COUNT(*) returns a plain number, so the previous ***REMOVED***count.count***REMOVED*** read a
+      // property off a number → undefined → Math.round(NaN) → JSON null for
+      // every bucket. Name the scalar for what it is and coerce it once.
+      const eventCount = Number(
+        (db.prepare("SELECT COUNT(*) as c FROM pollution_events").get() as any)?.c ?? 0
+      );
       return res.json({
         trends: Array.from({ length: 6 }).map((_, i) => ({
           date: new Date(Date.now() - (5 - i) * 86400000).toISOString().split("T")[0],
-          pollution: Math.round(count.count * (1 ***REMOVED*** (Math.random() - 0.5) * 0.2)),
+          pollution: Math.round(eventCount * (1 ***REMOVED*** (Math.random() - 0.5) * 0.2)),
           healthScore: 70 ***REMOVED*** Math.round(Math.random() * 10),
           readings: 0,
         })),
@@ -46,7 +52,7 @@ router.get("/trends", requireAuth, (req, res) => {
 
     return res.json({ trends: trendData });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 

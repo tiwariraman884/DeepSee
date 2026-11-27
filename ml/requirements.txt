@@ -1,10 +1,31 @@
-# Lightweight Vercel HTTP inference runtime (ml/main.py).
-# For PyTorch training/model inference, install requirements-training.txt.
-fastapi>=0.115,<1
-pydantic>=2,<3
-uvicorn>=0.29
-numpy>=1.24
-pandas>=2.0
-scikit-learn>=1.3
-Pillow>=10.0
-joblib>=1.3
+# DeepSea ML runtime — INFERENCE dependencies only.
+#
+# Used by:
+#   - ml/main.py (FastAPI HTTP transport used when ML_SERVICE_URL is set)
+#   - ml/predict_server.py / ml/classify_species_server.py (NDJSON transport
+#     spawned by backend/src/lib/mlWorker.ts and speciesWorker.ts)
+#   - ml/forecast_spread.py (one-shot Ridge forecast)
+#
+# These are NOT floating ranges any more. Every entry is pinned to the exact
+# version that successfully loaded the committed artifacts
+# (ml/anomaly_model.pkl, ml/species_classifier.pkl) and served predictions on
+# the reference environment (Python 3.14.6, Windows x64). The upper bounds are
+# the next major release: within a major, patch releases are safe for a joblib
+# artifact; across a major they are not (scikit-learn unpickling warns and may
+# refuse, numpy 1→2 changed ABI).
+#
+# Pin provenance: verified locally with ***REMOVED***python -m pip list***REMOVED***
+#   numpy 2.5.1 · pandas 3.0.5 · scikit-learn 1.9.0 · Pillow 12.3.0
+#   joblib 1.5.3 · fastapi 0.141.1 · pydantic 2.13.4 · uvicorn 0.52.1
+#
+# PyTorch (species .pt model) is deliberately excluded — see
+# requirements-training.txt. The backend's species path degrades to
+# "unavailable" without it rather than pretending to classify.
+fastapi==0.141.1
+pydantic==2.13.4
+uvicorn==0.52.1
+numpy==2.5.1
+pandas==3.0.5
+scikit-learn==1.9.0
+Pillow==12.3.0
+joblib==1.5.3

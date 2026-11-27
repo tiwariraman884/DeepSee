@@ -1,3 +1,7 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
+
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-jest";
 /**
  * Explicit opt-in for the test-only auth bypass in src/lib/authMiddleware.ts.
@@ -49,3 +53,73 @@ console.log = (...args: Parameters<typeof console.log>) => {
     /* environment already torn down */
   }
 };
+
+/**
+ * ─── Test database isolation ──────────────────────────────────────────────────
+ *
+ * src/db/index.ts resolves the database to ***REMOVED***<repo>/.data/deepsea.db***REMOVED*** unless
+ * DEEPSEA_DATA_DIR is set. Nothing used to set it, so every suite opened the
+ * SAME file as a locally running dev server: tests rewrote the admin password
+ * hash, flipped drone status/battery and inserted inspection rows into real
+ * data. Suites also raced each other for the SQLite write lock.
+ *
+ * A fresh temp directory per Jest worker fixes both. The override is set only
+ * when absent so an explicit DEEPSEA_DATA_DIR (CI, a debugging session) still
+ * wins.
+ */
+if (!process.env.DEEPSEA_DATA_DIR) {
+  process.env.DEEPSEA_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "deepsea-jest-"));
+}
+
+/**
+ * ─── Deterministic fleet fixture ──────────────────────────────────────────────
+ *
+ * demo.test.ts, pipeline.test.ts and inspectionGuard.test.ts drive the real
+ * dispatch path, which needs eligible drones and geolocated stations to exist.
+ * They only ever ran ***REMOVED***UPDATE drones SET status='idle'***REMOVED***, so they silently relied
+ * on the developer's seeded database — an empty (isolated) database would make
+ * every one of them fail through no fault of their own.
+ *
+ * INSERT OR IGNORE keeps this additive and idempotent: the per-test UPDATEs
+ * still control eligibility, exactly as before.
+ */
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { getDb } = require("./src/db");
+  const db = getDb();
+  const now = new Date().toISOString();
+
+  const insertDrone = db.prepare(
+    ***REMOVED***INSERT OR IGNORE INTO drones
+       (id, name, status, battery, lat, lng, depth, speed, region, last_update, current_mission_id)
+     VALUES (?, ?, 'idle', 100, ?, ?, ?, 0, ?, ?, NULL)***REMOVED***
+  );
+  const fleet = [
+    ["drn-test-1", "AquaDrone-Test-1", 18.10, -77.10, 12.0, "Test Region North"],
+    ["drn-test-2", "AquaDrone-Test-2", 18.30, -77.40, 18.0, "Test Region Central"],
+    ["drn-test-3", "AquaDrone-Test-3", 17.90, -76.80, 9.0, "Test Region South"],
+  ];
+  for (const [id, name, lat, lng, depth, region] of fleet as any[][]) {
+    insertDrone.run(id, name, lat, lng, depth, region, now);
+  }
+
+  // MIGRATIONS already seed esp32_001; add further online stations so
+  // pickScenarioSensor() can pick a target that differs from the last run.
+  const insertSensor = db.prepare(
+    ***REMOVED***INSERT OR IGNORE INTO sensors
+       (id, name, type, lat, lng, online, status, updated_at, last_reading_json)
+     VALUES (?, ?, 'temperature', ?, ?, 1, 'online', ?, '{}')***REMOVED***
+  );
+  // sensor_001 is referenced by name in demo.test.ts, pipeline.test.ts and
+  // inspectionGuard.test.ts. It used to come from frontend/scripts/seed.ts, so
+  // pointing the suite at an empty database left it missing and made dispatch
+  // abort with "sensor location unknown" (4 guard tests ***REMOVED*** the pipeline E2E).
+  insertSensor.run("sensor_001", "Temp Station Alpha", 18.25, -77.25, now);
+  insertSensor.run("sns-test-1", "Test Station 1", 18.20, -77.20, now);
+  insertSensor.run("sns-test-2", "Test Station 2", 18.40, -77.50, now);
+} catch (err) {
+  // Never mask a genuine setup problem behind a silent catch: surface it, but
+  // do not abort the whole run from setup (a suite that needs the fleet will
+  // fail loudly on its own assertions).
+  console.error("[jest.setup] Could not seed the test fleet fixture:", err);
+}

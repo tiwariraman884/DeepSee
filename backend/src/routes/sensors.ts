@@ -19,6 +19,8 @@ import { sensorPredictSchema, sensorIngestSchema, deviceDiagnosticsSchema } from
 import { recordMlInferenceLatency } from "../lib/runtimeMetrics";
 import { recordDeviceDiagnostics } from "../lib/deviceRegistry";
 import { missingMlFeatures } from "../lib/pipeline/sensorConsumer";
+import { isSensorPipelineActive } from "../lib/sensorPipeline";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -66,13 +68,20 @@ router.get("/", requireAuth, (req, res) => {
     });
     return res.json({ sensors: mapped, total: mapped.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
 // ─── GET /api/sensors/stream — SSE real-time stream ──────────────────────────
 router.get("/stream", (req, res) => {
   const clientId = sseManager.addClient(res);
+  if (!clientId) {
+    return res.status(503).json({
+      error: "Live stream at capacity",
+      code: "SSE_CAPACITY",
+      message: "Too many concurrent live-stream clients. Retry later.",
+    });
+  }
   req.on("close", () => sseManager.removeClient(clientId));
 });
 
@@ -117,7 +126,7 @@ router.get("/readings/:id", requireAuth, (req, res) => {
 
     return res.json({ sensorId: id, readings: rows.reverse(), total: rows.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
@@ -132,7 +141,19 @@ function ingestAuth(req: any, res: any, next: any): void {
 
 router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
   const { sensorId, sensorName, ...readings } = req.body;
-  const device = (req as any).device as { deviceId: string } | undefined;
+  const device = (req as any).device as { deviceId: string; sensorId: string } | undefined;
+
+  // A device credential authorises exactly one sensor. Without this check an
+  // authenticated ESP32 could report telemetry for ANY station id in the body,
+  // attributing fabricated readings to another (possibly higher-trust) sensor.
+  if (device && sensorId !== device.sensorId) {
+    return res.status(403).json({
+      error: "Device not authorised for this sensor",
+      code: "SENSOR_SCOPE_DENIED",
+      deviceId: device.deviceId,
+    });
+  }
+
   // Firmware bench mode declares itself via header and is stored as
   // hardware_test — traceable, never masquerading as real hardware.
   const testMode =
@@ -163,6 +184,22 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
       ***REMOVED***[Device] Telemetry received — temperature=${readings.temperature ?? "n/a"}°C***REMOVED*** ***REMOVED***
       (missing.length > 0 ? " — ML status: waiting_for_features" : " — ML-ready vector")
     );
+  }
+
+  // Refuse to acknowledge data we cannot process.
+  //
+  // initSensorPipeline() runs only in src/server.ts. On an entrypoint that never
+  // calls it (the Vercel ***REMOVED***backend***REMOVED*** service uses src/app.ts), this publish would
+  // reach zero subscribers and the reading would be dropped — while the 202
+  // "queued" below told the device it had been accepted. Fail closed so firmware
+  // retries (HTTP 5xx is classified retryable) instead of losing telemetry.
+  if (!isSensorPipelineActive()) {
+    return res.status(503).json({
+      error: "Sensor pipeline unavailable",
+      code: "INGEST_UNAVAILABLE",
+      message:
+        "The sensor pipeline is not running on this instance; the reading was neither stored nor queued.",
+    });
   }
 
   eventBus.publish<SensorReadingEvent>(TOPICS.SENSOR_READING, event);
@@ -242,8 +279,8 @@ router.post("/predict", requireAuth, validate(sensorPredictSchema), async (req, 
     }
 
     return res.json(result);
-  } catch (err: any) {
-    return res.status(500).json({ error: "ML prediction failed", detail: err.message });
+  } catch (err) {
+    return internalServerError(res, err, "ML prediction failed");
   }
 });
 

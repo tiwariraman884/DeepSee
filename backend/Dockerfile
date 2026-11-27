@@ -1,22 +1,52 @@
 FROM node:20-bookworm
 
-# Install Python and ML dependencies
+# ─── Python runtime for the ML scripts ────────────────────────────────────────
+# Debian's python3 package installs the interpreter at /usr/bin/python3. The
+# previous compose setting pointed PYTHON_BIN at /usr/local/bin/python, which
+# does not exist in this image, so every ML spawn failed with ENOENT while the
+# API still answered 200. docker-compose.yml now sets /usr/bin/python3, and
+# lib/python.ts additionally verifies the interpreter before trusting it.
+#
+# PYTHON_BIN is set here as well so the image is self-describing even when it is
+# run without compose (docker run).
+ENV PYTHON_BIN=/usr/bin/python3
+ENV PYTHONUNBUFFERED=1
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-pip python3-venv curl \
-    && rm -rf /var/lib/apt/lists/*
+  python3 python3-pip python3-venv curl \
+  && rm -rf /var/lib/apt/lists/*
+
+# Fail the BUILD, not the runtime, if the interpreter is missing.
+RUN /usr/bin/python3 -c "import sys; print('python', sys.version)"
 
 WORKDIR /app
 
-# Copy ML scripts and install Python deps
+# Copy ML scripts and install Python deps.
+#
+# requirements.txt is fully pinned. There is deliberately NO silent fallback to
+# an unpinned ***REMOVED***pip install numpy pandas scikit-learn pillow joblib***REMOVED***: the old
+# ***REMOVED***|| pip install <unpinned>***REMOVED*** meant a failed pin resolution produced an image
+# with arbitrary dependency versions — and a joblib artifact loaded under a
+# different scikit-learn major can raise InconsistentVersionWarning or fail
+# outright. If the pins cannot be installed, the build must fail loudly.
 COPY ml/ ./ml/
-RUN pip3 install --break-system-packages -r ml/requirements.txt || pip3 install --break-system-packages numpy pandas scikit-learn pillow joblib
+RUN /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
+  -r ml/requirements.txt
+
+# Verify the ML dependencies the backend probes for are importable by the
+# interpreter named in PYTHON_BIN (same check lib/python.ts performs at runtime).
+RUN $PYTHON_BIN -c "import numpy, sklearn, PIL, joblib; print('ml deps OK')"
 
 # Copy backend source
 COPY backend/package*.json ./
 RUN npm ci --legacy-peer-deps
 
 COPY backend/ ./backend/
-COPY .env.example ./.env
+
+# NOTE: no ***REMOVED***.env.example***REMOVED*** → ***REMOVED***.env***REMOVED*** copy. Baking an env file into an image ships
+# placeholder secrets and a build-time AUTH_SECRET into every deployment. The
+# backend refuses to start without a real AUTH_SECRET, which is the intended
+# fail-closed behaviour; compose passes the real values as environment.
 
 EXPOSE 5000
 
@@ -25,4 +55,12 @@ EXPOSE 5000
 # when the backend is started from backend/ locally. Running from /app made
 # those paths resolve to /ml (absent) and silently degraded the ML pipeline.
 WORKDIR /app/backend
+
+# Health check: readiness (database ***REMOVED*** model), not just "the process is alive".
+# ***REMOVED***--start-period***REMOVED*** covers the Python model load; without it a container is
+# reported unhealthy during normal start-up and restart-loops under
+# ***REMOVED***restart: unless-stopped***REMOVED***.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+  CMD curl -fsS http://localhost:5000/api/ready || exit 1
+
 CMD ["npx", "tsx", "src/server.ts"]

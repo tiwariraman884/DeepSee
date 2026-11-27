@@ -1,4 +1,18 @@
-version: "3.9"
+# DeepSea Guardian — reference deployment.
+#
+# Two services, one persistent volume. This is the deployment the project's
+# evidence actually supports: the backend owns an in-process EventBus, an SSE
+# client registry and a resident Python ML worker, all of which require a
+# long-lived single process. A serverless target cannot provide that (see
+# docs/audit/DEPLOYMENT_VERIFICATION.md and docs/VERCEL_SERVICES.md).
+#
+# Required environment (put these in <repo>/.env, which is git-ignored):
+#   AUTH_SECRET            >= 32 chars, identical for backend and frontend
+#   ADMIN_EMAIL            the seeded admin identity
+#   ADMIN_PASSWORD         the seeded admin password (rotate; never commit)
+#   NEXT_PUBLIC_CARTO_BASMAPS_KEY   optional; key-free OSM tiles otherwise
+#
+# There is no ***REMOVED***version:***REMOVED*** key — Compose v2 ignores it and warns.
 
 services:
   backend:
@@ -7,21 +21,39 @@ services:
       dockerfile: backend/Dockerfile
     ports:
       - "5000:5000"
+    env_file:
+      # Non-secret ***REMOVED*** secret values are read from the same git-ignored file the
+      # local dev server uses, so compose and ***REMOVED***npm run dev:backend***REMOVED*** cannot drift.
+      # ***REMOVED***required: false***REMOVED*** keeps the file optional: a deployment that injects
+      # variables from the orchestrator does not need it.
+      - path: .env
+        required: false
     environment:
       - NODE_ENV=production
-      - AUTH_SECRET=${AUTH_SECRET}
-      - ADMIN_EMAIL=${ADMIN_EMAIL}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-      - PYTHON_BIN=/usr/local/bin/python
+      # Debian's python3 package (backend/Dockerfile) installs /usr/bin/python3.
+      # The previous /usr/local/bin/python does not exist in node:20-bookworm,
+      # which made every ML spawn fail with ENOENT while the API still answered
+      # 200. lib/python.ts additionally validates the interpreter before use.
+      - PYTHON_BIN=/usr/bin/python3
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
+      # SQLite lives on the named volume below, not inside the image layer.
+      - DEEPSEA_DATA_DIR=/app/.data
     volumes:
+      # Persistent telemetry, alerts, missions and inspection history. Without
+      # this every ***REMOVED***docker compose down***REMOVED*** destroyed the database.
       - backend-data:/app/.data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      # /api/ready, not /api/health: readiness asserts the database answers a
+      # real query AND the anomaly model is loaded. A liveness-only probe cannot
+      # distinguish "serving" from "serving without ML", which is the failure
+      # this project kept hiding.
+      test: [ "CMD", "curl", "-fsS", "http://localhost:5000/api/ready" ]
       interval: 30s
       timeout: 10s
       retries: 3
+      # The Python model load takes several seconds on a cold start.
+      start_period: 90s
 
   frontend:
     build:
@@ -30,7 +62,7 @@ services:
       args:
         # Needed at build time: the build evaluates rewrites and prerenders
         # route shells (the session module throws without a secret).
-        - AUTH_SECRET=${AUTH_SECRET}
+        - AUTH_SECRET=${AUTH_SECRET:?AUTH_SECRET must be set (see .env.example)}
         - BACKEND_URL=http://backend:5000
         - NEXT_PUBLIC_CARTO_BASMAPS_KEY=${NEXT_PUBLIC_CARTO_BASMAPS_KEY:-}
     ports:
@@ -42,11 +74,15 @@ services:
       # The browser calls same-origin /api/* (proxied by Next), so this stays
       # relative; an absolute browser URL would bypass the session cookie.
       - NEXT_PUBLIC_API_URL=
-      - AUTH_SECRET=${AUTH_SECRET}
+      - AUTH_SECRET=${AUTH_SECRET:?AUTH_SECRET must be set (see .env.example)}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - NEXT_PUBLIC_CARTO_BASMAPS_KEY=${NEXT_PUBLIC_CARTO_BASMAPS_KEY:-}
     depends_on:
-      - backend
+      backend:
+        # Start the frontend only once the backend reports ready, not merely
+        # "started". Long form of depends_on: the short list form cannot express
+        # a health condition.
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

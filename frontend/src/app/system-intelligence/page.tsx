@@ -548,6 +548,17 @@ export default function SystemIntelligencePage() {
                 <p className="mt-2 text-[11px] text-ocean-200/60">
                   HOLD-OUT VALIDATION · {s.models.species.validationSamples ?? "?"} samples · {s.models.species.classCount ?? "?"} classes
                 </p>
+                {/* Limitations must sit next to the number, not behind a
+                    disclosure the reader may never open. */}
+                <p className="mt-2 text-[11px] text-orange-300">
+                  PUBLIC IMAGE DATASET — NOT FIELD PERFORMANCE
+                </p>
+                <p className="mt-1 text-[11px] text-ocean-200/60">
+                  Accuracy on a small catalogued dataset of 23 broad classes (e.g. &quot;Fish&quot;,
+                  &quot;Sharks&quot;). Real underwater imagery — turbidity, lighting, partial views,
+                  deep-sea species outside these 23 classes — will score lower. Per-class
+                  precision/recall varies widely; see docs/audit/ML_VALIDATION_REPORT.md.
+                </p>
               </>
             ) : (
               <p className="mt-2 text-xs text-ocean-200/60">Validation artifact unavailable.</p>

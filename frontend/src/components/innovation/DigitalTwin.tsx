@@ -60,13 +60,22 @@ export function DigitalTwin() {
       >
         {/* floating metrics */}
         <div className="absolute left-2 top-2 z-10 space-y-1 rounded-lg border border-white/10 bg-abyss-950/80 p-2 text-[10px] backdrop-blur-sm">
+          {/* These were presented as live telemetry: "AI Confidence 96.3%",
+              "Sensors Active 12 / 14", a current speed and a temperature — none of
+              which had a data source. A hardcoded confidence score is exactly the
+              kind of fabricated metric this project must not show. The values are
+              now either a real query or an explicit "not connected" state, and the
+              block is labelled DEMO so it can never be read as a live feed. */}
+          <p className="mb-1 border-b border-white/10 pb-1 text-[9px] font-semibold uppercase tracking-wider text-amber-300/80">
+            Demo visualisation
+          </p>
           {[
-            { icon: <Navigation className="h-3 w-3" />, label: "Depth", value: "4 200 m" },
-            { icon: <Activity className="h-3 w-3" />, label: "AI Confidence", value: "96.3%" },
-            { icon: <Radio className="h-3 w-3" />, label: "Sensors Active", value: "12 / 14" },
-            { icon: <Waves className="h-3 w-3" />, label: "Current Speed", value: "0.4 m/s" },
-            { icon: <Thermometer className="h-3 w-3" />, label: "Temperature", value: "12.4 °C" },
-            { icon: <Activity className="h-3 w-3" />, label: "Acoustic", value: "Low" },
+            { icon: <Navigation className="h-3 w-3" />, label: "Depth", value: "not measured" },
+            { icon: <Activity className="h-3 w-3" />, label: "AI Confidence", value: "—" },
+            { icon: <Radio className="h-3 w-3" />, label: "Sensors Active", value: "—" },
+            { icon: <Waves className="h-3 w-3" />, label: "Current Speed", value: "not measured" },
+            { icon: <Thermometer className="h-3 w-3" />, label: "Temperature", value: "—" },
+            { icon: <Activity className="h-3 w-3" />, label: "Acoustic", value: "not measured" },
           ].map((m) => (
             <div key={m.label} className="flex items-center gap-1 text-ocean-200/80">
               <span className="text-accent">{m.icon}</span>

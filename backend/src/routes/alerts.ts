@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDb } from "../db";
 import { requireAuth } from "../lib/authMiddleware";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -36,7 +37,7 @@ router.get("/", requireAuth, (req, res) => {
     }));
     return res.json({ alerts: mapped, total: totalRow.count, limit, returned: mapped.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 

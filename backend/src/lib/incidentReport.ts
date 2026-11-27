@@ -16,6 +16,7 @@
  */
 
 import { getDb } from "../db";
+import { normaliseConfidence } from "./confidence";
 
 export class InspectionNotFoundError extends Error {
   constructor(inspectionId: string) {
@@ -161,10 +162,12 @@ const strOrNull = (v: unknown): string | null =>
  * Stored values are fractions (0.91) or percents (97.7) depending on source.
  */
 export function formatConfidence(raw: unknown): { value: number | null; display: string } {
-  const n = numOrNull(raw);
-  if (n === null) return { value: null, display: "n/a" };
-  const pct = n > 1 ? n : n * 100;
-  return { value: n, display: ***REMOVED***${Math.round(pct)}%***REMOVED*** };
+  // Legacy rows in ***REMOVED***inspection_evidence***REMOVED*** may hold a percent (50–100) from the
+  // old inspectionAI bug, so this still normalises defensively. New writes are
+  // always fractions — see src/lib/confidence.ts.
+  const fraction = normaliseConfidence(raw);
+  if (fraction === null) return { value: null, display: "n/a" };
+  return { value: fraction, display: ***REMOVED***${Math.round(fraction * 100)}%***REMOVED*** };
 }
 
 function durationSeconds(startedAt: string | null, completedAt: string | null): number | null {

@@ -256,7 +256,7 @@ function Highlight({ icon: Icon, text, delay }: { icon: any; text: string; delay
 
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex min-h-screen bg-abyss-950">
+    <main id="main-content" tabIndex={-1} className="flex min-h-screen bg-abyss-950">
       {/* LEFT PANEL: Immersive Branding */}
       <div className="relative hidden md:flex w-[45%] shrink-0 flex-col justify-between overflow-hidden">
         
@@ -274,9 +274,12 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         <div className="relative z-10 p-10">
           <Link href="/" className="flex items-center gap-3 transition-opacity hover:opacity-80">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl overflow-hidden bg-white/5 border border-white/10 shadow-lg backdrop-blur-md">
+              {/* Decorative: the product name is the adjacent text, so a
+                  duplicate alt makes screen readers announce it twice. */}
               <Image
                 src="/logo-icon.png"
-                alt="DeepSea Guardian"
+                alt=""
+                aria-hidden="true"
                 width={48}
                 height={48}
                 className="object-contain"
@@ -344,7 +347,8 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl overflow-hidden bg-white/5 border border-white/10">
             <Image
               src="/logo-icon.png"
-              alt="DeepSea Guardian"
+              alt=""
+              aria-hidden="true"
               width={40}
               height={40}
               className="object-contain"

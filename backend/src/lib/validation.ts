@@ -60,6 +60,21 @@ export const signupSchema = z.object({
   password: z.string().min(8).max(200),
 });
 
+// PATCH/PUT /api/auth/profile. ***REMOVED***fullName***REMOVED*** and ***REMOVED***name***REMOVED*** are both accepted because
+// the frontend profile card sends ***REMOVED***fullName***REMOVED*** while older clients send ***REMOVED***name***REMOVED***.
+// ***REMOVED***role***REMOVED*** is intentionally NOT part of this schema.
+export const profilePatchSchema = z
+  .object({
+    fullName: z.string().min(1).max(100).optional(),
+    name: z.string().min(1).max(100).optional(),
+    email: z.string().email().max(320).optional(),
+    organization: z.string().max(200).optional(),
+    avatar: z.string().max(500).optional(),
+  })
+  // Reject unknown keys instead of silently ignoring them (a body carrying
+  // ***REMOVED***role: "admin"***REMOVED*** is a probe, and should be an error, not a no-op).
+  .strict();
+
 // ─── Settings ─────────────────────────────────────────────────────────────────
 export const settingsPatchSchema = z.object({
   profile: z.object({
@@ -81,4 +96,5 @@ export type PollutionForecastInput = z.infer<typeof pollutionForecastSchema>;
 export type SpeciesClassifyInput = z.infer<typeof speciesClassifySchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SignupInput = z.infer<typeof signupSchema>;
+export type ProfilePatchInput = z.infer<typeof profilePatchSchema>;
 export type SettingsPatchInput = z.infer<typeof settingsPatchSchema>;

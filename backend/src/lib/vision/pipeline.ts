@@ -13,6 +13,7 @@ import { eventBus, TOPICS } from "../eventBus";
 import { sseManager } from "../sseManager";
 import { getDb } from "../../db";
 import { analyseFrame, type AiDetection } from "../inspectionAI";
+import { normaliseConfidence } from "../confidence";
 import { analyzeFrameQuality } from "./quality";
 import { preprocessFrame, DEFAULT_PREPROCESS_OPTIONS } from "./preprocess";
 import { LocalVisionFrameStorage, type VisionFrameStorage } from "./storage";
@@ -364,7 +365,11 @@ export function persistVisionEvidence(input: VisionEvidenceInput): string | null
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
     ).run(
       evidenceId, inspectionId, detection.kind, detection.label,
-      detection.confidence, detection.detail, capturedAt,
+      // Canonical fraction in the database. ***REMOVED***detection.confidence***REMOVED*** is already a
+      // fraction here (produced by inspectionAI), but normalising at the write
+      // boundary is what stops a future producer reintroducing the unit split
+      // that made AVG(confidence) read 950%.
+      normaliseConfidence(detection.confidence), detection.detail, capturedAt,
       frame.frameId, frame.sourceType
     );
   } catch {
@@ -376,7 +381,10 @@ export function persistVisionEvidence(input: VisionEvidenceInput): string | null
   });
   sseManager.broadcast("evidence_captured", {
     inspectionId, droneId, kind: detection.kind, label: detection.label,
-    confidence: detection.confidence / 100, detail: detection.detail,
+    // Already a canonical fraction — the ***REMOVED***/ 100***REMOVED*** here was compensating for the
+    // old percent bug in inspectionAI, which meant the stored row and the SSE
+    // event disagreed with each other. Emit the same canonical value as the DB.
+    confidence: normaliseConfidence(detection.confidence), detail: detection.detail,
     simulation: true, capturedAt,
     frameId: frame.frameId, sourceType: frame.sourceType,
   });

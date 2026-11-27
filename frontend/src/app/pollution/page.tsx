@@ -154,6 +154,10 @@ export default function PollutionPage() {
 
   return (
     <DashboardShell title="AI Pollution Detection" subtitle="Identify environmental hazards early">
+      {/* Section heading for the heading outline. The page title is the h1 (in
+          Topbar); the cards below use h3, so without this the outline jumps
+          h1 -> h3 (axe: heading-order). sr-only keeps the visual design intact. */}
+      <h2 className="sr-only">Pollution map and incident data</h2>
       <FilterBar onReset={resetFilters} hasActiveFilters={hasFilters} variant="toolbar">
         <FilterSelect variant="type" value={type} onChange={(v: string) => setType(v as PollutionType | "all")} options={typeFilters} />
         <FilterSelect variant="severity" value={severity} onChange={(v: string) => setSeverity(v as SeverityBand)} options={severityFilters} />
@@ -202,7 +206,7 @@ export default function PollutionPage() {
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Pollution sites table">
               <table className="w-full text-left text-xs">
                 <caption className="sr-only">Pollution sites matching current filters</caption>
                 <thead>

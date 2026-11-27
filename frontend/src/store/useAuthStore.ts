@@ -89,10 +89,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   updateUser: (patch: Partial<User>) => {
-    set((state) => ({
-      user: state.user ? { ...state.user, ...patch } : ({ id: "usr_admin", name: "DeepSea Admin", email: "admin@deepsea.io", ...patch } as User),
-      isLoggedIn: true,
-    }));
+    set((state) => {
+      // Identity may only be amended on an existing verified session. The
+      // previous fallback fabricated an "admin@deepsea.io" user AND forced
+      // isLoggedIn: true, minting a privileged identity with no session behind
+      // it. With no user there is nothing to update, so this is a no-op.
+      if (!state.user) return state;
+      return { user: { ...state.user, ...patch } };
+    });
   },
 }));
 

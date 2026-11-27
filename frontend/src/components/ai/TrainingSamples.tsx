@@ -35,7 +35,15 @@ export function TrainingSamples({
         what {speciesName} looks like.
       </p>
 
-      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+      {/* Scrollable strip: tabIndex makes it keyboard-scrollable, which axe
+          requires for any element with overflow that can hide content
+          (scrollable-region-focusable). role***REMOVED***aria-label name the region. */}
+      <div
+        className="mt-2 flex gap-2 overflow-x-auto pb-1"
+        tabIndex={0}
+        role="group"
+        aria-label="Reference training images"
+      >
         {samples.map((src, i) => (
           <div
             key={src}

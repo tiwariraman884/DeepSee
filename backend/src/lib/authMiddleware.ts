@@ -40,6 +40,15 @@ function fromB64url(data: string): string {
   return Buffer.from(data, "base64url").toString("utf8");
 }
 
+/** Constant-time string comparison for equal-length tokens (avoids the timing
+ * side channel of ***REMOVED***!==***REMOVED***, which short-circuits on the first differing byte). */
+function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
 /**
  * True only inside a genuine Jest worker that explicitly opted in.
  * Requires JEST_WORKER_ID (set by Jest per worker, absent in any real server)
@@ -72,21 +81,49 @@ export function assertSafeProductionAuth(): void {
   );
 }
 
-function verifyToken(token: string): { id: string; role: string } | null {
+interface VerifiedToken {
+  id: string;
+  role: string;
+  email?: string;
+}
+
+/**
+ * Verify an HMAC-SHA256 session token.
+ *
+ * A token is accepted only when ALL of the following hold:
+ *   - exactly three dot-separated segments
+ *   - header declares ***REMOVED***alg: HS256***REMOVED*** (no ***REMOVED***none***REMOVED***, no algorithm confusion)
+ *   - the signature matches, compared in CONSTANT TIME
+ *   - the payload carries a string ***REMOVED***id***REMOVED*** and ***REMOVED***role***REMOVED***
+ *   - ***REMOVED***exp***REMOVED*** is present and in the future (an absent ***REMOVED***exp***REMOVED*** is NOT accepted —
+ *     previously any token without an expiry was honoured forever)
+ */
+function verifyTokenImpl(token: string): VerifiedToken | null {
   try {
     const parts = token.split(".");
-    if (parts.length === 3) {
-      const [header, body, sig] = parts;
-      const unsigned = ***REMOVED***${header}.${body}***REMOVED***;
-      const expectedSig = crypto.createHmac("sha256", SECRET!).update(unsigned).digest("base64url");
-      if (sig !== expectedSig) return null;
-      const payload = JSON.parse(fromB64url(body));
-      if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
-      return { id: payload.id, role: payload.role };
-    }
+    if (parts.length !== 3) return null;
+    const [headerB64, bodyB64, sig] = parts;
+
+    const header = JSON.parse(fromB64url(headerB64));
+    if (!header || header.alg !== "HS256") return null;
+
+    const unsigned = ***REMOVED***${headerB64}.${bodyB64}***REMOVED***;
+    const expectedSig = crypto.createHmac("sha256", SECRET!).update(unsigned).digest("base64url");
+    if (!safeEqual(sig, expectedSig)) return null;
+
+    const payload = JSON.parse(fromB64url(bodyB64));
+    if (typeof payload?.exp !== "number") return null;
+    if (payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof payload.id !== "string" || !payload.id) return null;
+    if (typeof payload.role !== "string" || !payload.role) return null;
+
+    return { id: payload.id, role: payload.role, ...(typeof payload.email === "string" ? { email: payload.email } : {}) };
   } catch { /* invalid token */ }
   return null;
 }
+
+/** Exported for the auth regression suite. Not part of the route surface. */
+export const verifyToken = verifyTokenImpl;
 
 /**
  * Require authentication. Checks for:
@@ -103,9 +140,20 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   }
 
 
-  // Check API key first
-  const apiKey = req.headers["x-api-key"] as string;
-  if (apiKey && apiKey === process.env.API_KEY) {
+  // Check API key first. Both sides are compared only when API_KEY is set —
+  // otherwise ***REMOVED***apiKey === undefined***REMOVED*** would authenticate the request by send
+  // "X-API-Key: undefined" on a deployment that never configured a key.
+  const apiKey = req.headers["x-api-key"] as string | undefined;
+  const configuredApiKey = process.env.API_KEY;
+  if (
+    typeof apiKey === "string" &&
+    typeof configuredApiKey === "string" &&
+    configuredApiKey.length > 0 &&
+    crypto.timingSafeEqual(
+      crypto.createHash("sha256").update(apiKey).digest(),
+      crypto.createHash("sha256").update(configuredApiKey).digest()
+    )
+  ) {
     (req as any).user = { id: "api-client", role: "service" };
     return next();
   }

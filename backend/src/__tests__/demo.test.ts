@@ -54,6 +54,22 @@ beforeEach(async () => {
     db.prepare("DELETE FROM drone_inspections WHERE sensor_id = 'sensor_001'").run();
   } catch {}
   resetSensorPipelineForTests();
+
+  // Drain the previous test's chain before starting the next one.
+  //
+  // The scenario route publishes to the EventBus and returns immediately; the
+  // anomaly → dispatch leg then runs asynchronously and re-arms the
+  // single-mission guard AFTER the reset above. Without draining, the next test's
+  // FIRST request can answer 409 (busy) even though no mission was started in
+  // that test. Poll until the guard stays clear across a quiet interval, then
+  // clear it one last time.
+  const dispatcher = getDroneDispatcher();
+  for (let i = 0; i < 40; i***REMOVED******REMOVED***) {
+    resetSensorPipelineForTests();
+    await new Promise((r) => setTimeout(r, 150));
+    if (!dispatcher?.isInspectionActive()) return;
+  }
+  throw new Error("pipeline did not quiesce between demo tests — a mission is still armed");
 });
 
 afterEach(() => {
@@ -86,6 +102,9 @@ describe("POST /api/demo/emergency-scenario", () => {
   it("starts a scenario successfully (202) with a real target station", async () => {
     const db = getDb();
     db.prepare("UPDATE drones SET status = 'idle', battery = MAX(battery, 90)").run();
+    // beforeEach() drains the previous test's chain; assert the precondition so a
+    // 409 here means "dispatch guard leaked", not "the route is broken".
+    expect(getDroneDispatcher()?.isInspectionActive()).toBe(false);
 
     const before = previousSensorId(db);
     const res = await request(app).post("/api/demo/emergency-scenario").send({});
@@ -108,16 +127,31 @@ describe("POST /api/demo/emergency-scenario", () => {
   it("returns busy (409) when an inspection is already active", async () => {
     const db = getDb();
     db.prepare("UPDATE drones SET status = 'idle', battery = MAX(battery, 90)").run();
+    // Start from a known-quiet state. A dispatcher left armed (or still resetting)
+    // by a previous test would make the FIRST request answer 409 instead of 202,
+    // failing on the wrong assertion. This mirrors pipeline.test.ts.
+    resetSensorPipelineForTests();
+    expect(getDroneDispatcher()?.isInspectionActive()).toBe(false);
 
     // First scenario should start
     const first = await request(app).post("/api/demo/emergency-scenario").send({});
     expect(first.status).toBe(202);
 
-    // Wait for the inspection to be created and armed in dispatcher
-    const deadline = Date.now() ***REMOVED*** 5_000;
+    // Wait for the inspection to be created and armed in dispatcher.
+    //
+    // The route returns 202 BEFORE anything is dispatched: it publishes to the
+    // EventBus and lets the pipeline run asynchronously (ML inference, then
+    // DroneDispatcher sets the single-mission guard). Calling the second request
+    // "immediately" raced that chain and intermittently received a second 202
+    // instead of 409. Poll for the guard, and fail with a specific message if it
+    // never arms.
+    const deadline = Date.now() ***REMOVED*** 15_000;
     while (Date.now() < deadline) {
       if (getDroneDispatcher()?.isInspectionActive()) break;
       await new Promise((r) => setTimeout(r, 50));
+    }
+    if (!getDroneDispatcher()?.isInspectionActive()) {
+      throw new Error("dispatch guard never armed — ML/dispatch chain did not run");
     }
 
     // Second scenario should be rejected (inspection still active)
@@ -125,7 +159,7 @@ describe("POST /api/demo/emergency-scenario", () => {
     expect(second.status).toBe(409);
     expect(second.body.status).toBe("busy");
     expect(second.body.reason).toBe("inspection_in_progress");
-  }, 15000);
+  }, 40000);
 
   it("returns unavailable (409) when no eligible drone exists", async () => {
     const db = getDb();

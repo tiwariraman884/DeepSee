@@ -9,7 +9,6 @@ export function useCurrentUser() {
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const authUser = useAuthStore((s) => s.user);
-  const isLoggedIn = useAuthStore((s) => s.isLoggedIn);
   const initialize = useAuthStore((s) => s.initialize);
 
   useEffect(() => {
@@ -26,24 +25,16 @@ export function useCurrentUser() {
         avatar: authUser.avatar,
         organization: authUser.organization,
       });
-    } else if (isLoggedIn) {
-      setUser({
-        id: "usr_admin",
-        name: "DeepSea Admin",
-        email: "admin@deepsea.io",
-        role: "admin",
-      });
     } else {
-      // Provide default fallback user for dashboard views so sidebar profile card is always rendered
-      setUser({
-        id: "usr_admin",
-        name: "DeepSea Admin",
-        email: "admin@deepsea.io",
-        role: "admin",
-      });
+      // No verified session exists. Expose NO identity: synthesising a
+      // "DeepSea Admin / admin@deepsea.io" user here made the profile card
+      // claim administrator access that the session layer never granted — and
+      // it rendered for logged-out visitors too. Callers already treat ***REMOVED***user***REMOVED***
+      // as nullable (UserProfileCard uses ***REMOVED***user?.name***REMOVED***).
+      setUser(null);
     }
     setLoading(false);
-  }, [authUser, isLoggedIn]);
+  }, [authUser]);
 
   const logout = async () => {
     await useAuthStore.getState().logout();

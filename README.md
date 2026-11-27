@@ -5,7 +5,34 @@
 [![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
 [![Python](https://img.shields.io/badge/Python-3.9***REMOVED***-blue.svg)](https://www.python.org/)
 
-**DeepSea Guardian (DeepSee)** is an enterprise-grade, AI-powered autonomous marine intelligence and mission control platform. It acts as an automated mission control center for our oceans, providing real-time monitoring, anomaly detection, drone dispatch, and pollution forecasting.
+> ## ⚠️ Status: stabilised prototype — not production-ready
+>
+> This repository is an **engineering prototype**. Please read this before
+> relying on anything it displays:
+>
+> - **No real ocean data.** The anomaly model was trained on a dataset produced
+>   by ***REMOVED***ml/generate_dataset.py***REMOVED*** (***REMOVED***random.uniform***REMOVED*** over hand-picked ranges). Its
+>   published metrics (P 0.811 / R 0.702 / F1 0.752) are **synthetic-validation**
+>   results, not field performance.
+> - **No satellite pipeline.** Despite older copy, nothing ingests Sentinel-2,
+>   Landsat or MODIS.
+> - **No hardware validation.** There is no evidence in this repository of a
+>   sustained physical deployment.
+> - **Drone inspections and camera feeds are SIMULATED**, and are labelled as such
+>   in the UI.
+> - **The pollution "forecast" is an illustrative severity projection** from a
+>   synthetic-data model. It has no currents/wind/bathymetry input and cannot
+>   predict spill movement.
+> - **The reference deployment is Docker Compose** (single backend process).
+>   Vercel cannot run the ingestion pipeline; ***REMOVED***/api/sensors/ingest***REMOVED*** returns
+>   ***REMOVED***503 INGEST_UNAVAILABLE***REMOVED*** there rather than pretending to queue.
+> - **A leaked admin credential remains in Git history.** Rotate it — see
+>   [***REMOVED***docs/audit/CREDENTIAL_ROTATION.md***REMOVED***](docs/audit/CREDENTIAL_ROTATION.md).
+>
+> Full evidence, executed commands and remaining limitations:
+> [***REMOVED***docs/audit/FINAL_RELEASE_REPORT.md***REMOVED***](docs/audit/FINAL_RELEASE_REPORT.md).
+
+**DeepSea Guardian (DeepSee)** is an AI-powered marine monitoring prototype. It ingests water-quality telemetry, flags statistical anomalies, and coordinates a simulated drone-response workflow end to end, with an illustrative severity projection. It is a working prototype of that architecture, not a deployed ocean-monitoring service — see the status box above.
 
 <p align="center">
   <img src="homepage-full.png" alt="DeepSea Guardian Dashboard" width="800">
@@ -23,7 +50,7 @@ Our oceans cover over 70% of the planet, but more than 80% of deep-sea areas are
 3. **Expensive Manual Inspections**: Sending human research ships to check the deep sea is slow and costly.
 
 **How DeepSea Guardian Solves This:**
-It provides **24/7 automated monitoring**. When dirty water or a chemical leak is detected by an ocean sensor, the AI flags the emergency and dispatches an unmanned robot drone within seconds.
+It is designed to demonstrate the loop: **sensor telemetry → anomaly score → alert → drone dispatch → simulated inspection → incident report**, with every stage visible and labelled by provenance.
 
 ---
 
@@ -56,9 +83,12 @@ It provides **24/7 automated monitoring**. When dirty water or a chemical leak i
 - **Mission Control**: Tracks active drone units across sectors.
 - **Emergency Dispatch**: Computes the nearest available drone route and dispatches ***REMOVED***AquaDrone-Alpha***REMOVED*** instantly for live video inspection.
 
-### 3. Pollution Spread & 6-Hour Trajectory Forecast 📈
-- **Method**: **Ridge Polynomial Regression**.
-- **Visual Trajectory**: Renders hour-by-hour (***REMOVED***1h to ***REMOVED***6h) projected severity progression curves to protect nearby beaches and coral reefs.
+### 3. Pollution Severity Projection (illustrative) 📈
+- **Method**: Ridge polynomial regression trained on 500 synthetic rows.
+- **What it is**: an illustration of how severity *could* evolve for a chosen
+  trend (***REMOVED***1h to ***REMOVED***6h). It does **not** model ocean currents and is **not** a
+  pollution-spread forecast. The API response carries
+  ***REMOVED***notAPhysicalForecast: true***REMOVED***.
 
 ### 4. Marine Species Computer Vision Classifier 🐟
 - **Model**: Transfer-learned **MobileNetV3-Small** (ImageNet-pretrained, 224×224).
@@ -198,11 +228,19 @@ This starts both the backend (port 5000) and frontend (port 3000) in containers.
 ---
 
 ## 🛡️ Security & Best Practices
-- **Authentication**: JWT-based session auth with httpOnly cookies ***REMOVED*** API key support.
-- **Input Validation & Sanitization**: Zod schemas validate every API request, and Python scripts feature regex-based payload parsers.
-- **Rate Limiting**: 100 requests per minute per IP.
-- **Zero Secret Exposure**: ***REMOVED***.env***REMOVED*** and sensitive DB files are ignored via ***REMOVED***.gitignore***REMOVED***.
-- **Graceful Degradation**: ML worker falls back to one-shot execution, classifier uses legacy ***REMOVED***.pkl***REMOVED*** if the main model fails.
+- **Authentication**: HMAC-SHA256 session tokens (mandatory ***REMOVED***exp***REMOVED***, constant-time
+  verification) in httpOnly, SameSite=Lax cookies; ***REMOVED***Secure***REMOVED*** in production.
+- **Input Validation**: Zod schemas validate API request bodies; the PyTorch/
+  sklearn scripts receive structured JSON, not interpolated strings.
+- **Authorisation**: two roles (***REMOVED***user***REMOVED***, ***REMOVED***admin***REMOVED***); admin-only routes enforced
+  server-side; device credentials bound to a single sensor id.
+- **Rate Limiting**: 100 req/min per IP, 5 req/min for auth attempts.
+- **Secrets**: ***REMOVED***.env***REMOVED*** and database files are git-ignored; the server refuses to
+  start without ***REMOVED***AUTH_SECRET***REMOVED***.
+- **Graceful Degradation**: a failed ML inference stores telemetry and reports
+  ***REMOVED***modelStatus: "unavailable"***REMOVED*** — it never reports "normal".
+- **Not implemented**: MFA, SSO, audit logging, replay protection, ingestion
+  idempotency. Do not assume them.
 
 ---
 

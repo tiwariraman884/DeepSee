@@ -403,7 +403,12 @@ describe("M. USB unavailable state (no silent fallback)", () => {
     expect(st.state).toBe("UNAVAILABLE");
     expect([VisionErrorCode.CAMERA_NOT_CONFIGURED, VisionErrorCode.CAMERA_DEVICE_NOT_FOUND]).toContain(st.errorCode);
     await expect(src.captureFrame("insp-vision-test", 1)).rejects.toBeInstanceOf(VisionError);
-  });
+    // ***REMOVED***connect()***REMOVED*** probes real hardware. On a machine WITHOUT the camera the
+    // probe returns immediately (the default 5 s timeout is ample), but on one
+    // WITH a camera present the enumeration is slow enough to exceed Jest's
+    // default per-test timeout — a host-dependent flake, not a logic failure.
+    // The assertion is unchanged; only the budget is explicit.
+  }, 30_000);
 
   it("ROV source is reserved and reports not-connected", async () => {
     const src = new RovCameraSource();

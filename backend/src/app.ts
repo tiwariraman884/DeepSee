@@ -52,6 +52,30 @@ export function createApp() {
 
   const app = express();
 
+  // ─── Trusted proxy ───────────────────────────────────────────────────────────
+  // The rate limiter keys on req.ip. Behind a proxy without ***REMOVED***trust proxy***REMOVED***,
+  // req.ip is the proxy address, so every client shares one bucket (limiter
+  // useless); with ***REMOVED***trust proxy***REMOVED*** enabled blindly, any client can spoof
+  // X-Forwarded-For and escape the limiter entirely.
+  //
+  // Neither default is safe for every topology, so it is explicit:
+  //   TRUST_PROXY unset/"false"  → no proxy in front (local, tests, direct
+  //                                container port). Spoofed XFF is ignored.
+  //   TRUST_PROXY=1              → exactly one hop (nginx, Traefik, compose
+  //                                reverse proxy). XFF trusted only from that
+  //                                hop.
+  //   TRUST_PROXY=<ip|cidr,...>  → trust a specific proxy list only.
+  // Docker compose in this repo publishes port 5000 directly (no proxy), so it
+  // leaves this unset — which is what makes the XFF-spoofing test pass.
+  const trustProxy = process.env.TRUST_PROXY?.trim();
+  if (trustProxy && trustProxy !== "false" && trustProxy !== "0") {
+    const value = /^\d***REMOVED***$/.test(trustProxy) ? Number(trustProxy) : trustProxy;
+    app.set("trust proxy", value);
+    console.log(***REMOVED***[Boot] trust proxy enabled: ${String(value)}***REMOVED***);
+  } else if (process.env.NODE_ENV === "production" && !trustProxy) {
+    console.log("[Boot] trust proxy disabled — rate limiting uses the socket peer address");
+  }
+
   app.use(helmet());
   // Same-origin: the frontend is served from the same domain and proxies /api here.
   const allowedOrigin = process.env.CORS_ORIGIN || "http://localhost:3000";
@@ -106,17 +130,74 @@ export function createApp() {
   app.use("/api/system", systemRoutes);
   app.use("/api/vision", visionRoutes);
 
-  // ─── Health check ─────────────────────────────────────────────────────────
-  app.get("/api/health", (_req, res) => {
+  // ─── Health checks ────────────────────────────────────────────────────────
+  // Two different questions, deliberately separate:
+  //
+  //   GET /api/health   — liveness. Is this process alive and serving? Cheap,
+  //                       always 200 while the event loop runs. A container
+  //                       restart policy should key off this.
+  //   GET /api/ready    — readiness. Can it actually do its job? 200 only when
+  //                       the database answers a real query AND the anomaly
+  //                       model is loaded (or, for the HTTP ML transport, the
+  //                       remote model reports available). 503 otherwise.
+  //   GET /api/health   — kept for backwards compatibility, but it now reports
+  //                       the same component checks (and does not claim
+  //                       "status: ok" when the database is unreachable).
+  //
+  // A liveness probe that reports the model is fine when the model is broken is
+  // the exact failure mode that hides outages, so these never do that.
+  const componentChecks = () => {
     const { mlWorker } = require("./lib/mlWorker");
+    const { isSensorPipelineActive } = require("./lib/sensorPipeline");
+
+    let dbOk = false;
+    let dbLatencyMs: number | null = null;
+    let dbError: string | null = null;
+    try {
+      const { getDb } = require("./db");
+      const t0 = process.hrtime.bigint();
+      getDb().prepare("SELECT 1 AS ok").get();
+      dbLatencyMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6 * 100) / 100;
+      dbOk = true;
+    } catch (err: any) {
+      dbError = err?.message ?? "database unavailable";
+    }
+
+    return {
+      database: { ok: dbOk, latencyMs: dbLatencyMs, ...(dbError ? { error: dbError } : {}) },
+      ml: {
+        ok: mlWorker.isReady(),
+        state: mlWorker.getLifecycleState(),
+        transport: process.env.ML_SERVICE_URL ? "http" : "in-process",
+      },
+      sensorPipeline: { active: isSensorPipelineActive() },
+    };
+  };
+
+  app.get("/api/health", (_req, res) => {
     const { sseManager } = require("./lib/sseManager");
     const { eventBus } = require("./lib/eventBus");
-    res.json({
-      status: "ok",
+    const checks = componentChecks();
+    // Liveness: the process is up and the database (the only hard dependency
+    // for every route) responds. ML degradation is reported, not fatal, because
+    // telemetry is still stored without a verdict (see sensorConsumer).
+    res.status(checks.database.ok ? 200 : 503).json({
+      status: checks.database.ok ? "ok" : "degraded",
       uptime: process.uptime(),
-      mlWorker: { ready: mlWorker.isReady() },
+      checks,
+      mlWorker: { ready: checks.ml.ok },
       sse: sseManager.getStats(),
       eventBus: eventBus.getStats(),
+    });
+  });
+
+  app.get("/api/ready", (_req, res) => {
+    const checks = componentChecks();
+    const ready = checks.database.ok && checks.ml.ok;
+    res.status(ready ? 200 : 503).json({
+      status: ready ? "ready" : "not_ready",
+      uptime: process.uptime(),
+      checks,
     });
   });
 

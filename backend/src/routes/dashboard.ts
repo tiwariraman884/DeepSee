@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDb } from "../db";
 import { requireAuth } from "../lib/authMiddleware";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -48,7 +49,7 @@ router.get("/overview", requireAuth, (req, res) => {
       dronesActive: dronesActive.count,
     });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 

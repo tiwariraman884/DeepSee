@@ -132,14 +132,18 @@ export function SpeciesClassifier() {
       </div>
 
       <div className="space-y-4">
-        {/* Upload Area */}
-        <div
-          className="border-2 border-dashed border-slate-700/80 rounded-xl p-6 flex flex-col items-center justify-center text-slate-300 hover:border-emerald-500/50 hover:bg-emerald-500/5 transition-colors cursor-pointer relative overflow-hidden h-44 bg-black/30"
-          onClick={() => fileInputRef.current?.click()}
+        {/* Upload Area.
+            A real <label> wrapping the file input: clicking OR pressing Enter on
+            a focused form control (which a label targets natively) opens the
+            picker. The previous ***REMOVED***div role="button"***REMOVED*** with onClick was unreachable
+            by keyboard, and adding a button role would have created axe's
+            ***REMOVED***nested-interactive***REMOVED*** (a control inside a control). */}
+        <label
+          className="border-2 border-dashed border-slate-700/80 rounded-xl p-6 flex flex-col items-center justify-center text-slate-300 hover:border-emerald-500/50 hover:bg-emerald-500/5 transition-colors cursor-pointer relative overflow-hidden h-44 bg-black/30 focus-within:outline focus-within:outline-2 focus-within:outline-emerald-400"
         >
           {imagePreview ? (
             // eslint-disable-next-line @next/next/no-img-element -- data-URL from FileReader (uploads) is not supported by next/image
-            <img src={imagePreview} alt="Preview" className="absolute inset-0 w-full h-full object-contain bg-black/70 p-2" />
+            <img src={imagePreview} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-contain bg-black/70 p-2" />
           ) : (
             <div className="flex flex-col items-center">
               <Upload className="w-8 h-8 mb-2 text-emerald-400 animate-bounce" />
@@ -147,14 +151,17 @@ export function SpeciesClassifier() {
               <span className="text-xs text-ocean-200/50 mt-1">Supports PNG, JPG, WEBP formats</span>
             </div>
           )}
+          {/* Visually hidden, NOT display:none — a display:none input is removed
+              from the accessibility tree and cannot be focused. sr-only keeps it
+              focusable so keyboard users can reach it. */}
           <input
             type="file"
             accept="image/*"
             ref={fileInputRef}
-            className="hidden"
+            className="sr-only"
             onChange={handleImageUpload}
           />
-        </div>
+        </label>
 
         <button
           type="button"
@@ -194,7 +201,9 @@ export function SpeciesClassifier() {
                 <div className="text-right">
                   <div className="text-[10px] uppercase text-ocean-200/60">AI Confidence</div>
                   <div className="text-2xl font-black font-mono text-emerald-400">
-                    {(result.confidence * 100).toFixed(1)}%
+                    {/* Canonical fraction → percent, with the legacy ***REMOVED***> 1***REMOVED***
+                        guard so a stale cached result cannot render as 9570%. */}
+                    {(result.confidence > 1 ? result.confidence : result.confidence * 100).toFixed(1)}%
                   </div>
                 </div>
               </div>

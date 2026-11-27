@@ -4,8 +4,8 @@ import crypto from "crypto";
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
 import { validate } from "../lib/validate";
-import { loginSchema, signupSchema } from "../lib/validation";
-import { requireAuth } from "../lib/authMiddleware";
+import { loginSchema, signupSchema, profilePatchSchema } from "../lib/validation";
+import { requireAuth } from "../lib/authMiddleware"
 
 const router = Router();
 
@@ -69,8 +69,12 @@ router.post("/login", validate(loginSchema), async (req, res) => {
 
     issueToken(res, user);
     return res.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
-  } catch (err: any) {
-    return res.status(500).json({ error: { message: err.message } });
+  } catch (err) {
+    // Log server-side only. ***REMOVED***err.message***REMOVED*** from SQLite/bcrypt can carry table
+    // names, file paths and query text — never return it to an unauthenticated
+    // caller.
+    console.error("[Auth] Login failed:", err);
+    return res.status(500).json({ error: { message: "Login failed. Please try again." } });
   }
 });
 
@@ -91,8 +95,9 @@ router.post("/signup", validate(signupSchema), async (req, res) => {
     const user = { id, name, email, role: "user" };
     issueToken(res, user);
     return res.status(201).json({ success: true, user });
-  } catch (err: any) {
-    return res.status(500).json({ error: { message: err.message } });
+  } catch (err) {
+    console.error("[Auth] Signup failed:", err);
+    return res.status(500).json({ error: { message: "Could not create account. Please try again." } });
   }
 });
 
@@ -121,12 +126,17 @@ router.get("/me", requireAuth, (req, res) => {
     } catch {}
 
     return res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role, avatar, organization } });
-  } catch (err: any) {
-    return res.status(500).json({ error: { message: err.message } });
+  } catch (err) {
+    console.error("[Auth] /me failed:", err);
+    return res.status(500).json({ error: { message: "Could not load the current user." } });
   }
 });
 
-router.patch("/profile", requireAuth, async (req, res) => {
+// Profile updates are validated. The target user id is ALWAYS taken from the
+// verified token (never the body), so this cannot be used to edit another row.
+// Note: ***REMOVED***role***REMOVED*** is deliberately absent from the schema — a user can never
+// escalate their own privileges through this endpoint.
+router.patch("/profile", requireAuth, validate(profilePatchSchema), async (req, res) => {
   try {
     const userId = (req as any).user.id;
 
@@ -152,8 +162,9 @@ router.patch("/profile", requireAuth, async (req, res) => {
 
     const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as any;
     return res.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, avatar: currentSettings.profile?.avatar || "", organization: currentSettings.profile?.organization || "" } });
-  } catch (err: any) {
-    return res.status(500).json({ error: { message: err.message } });
+  } catch (err) {
+    console.error("[Auth] Profile update failed:", err);
+    return res.status(500).json({ error: { message: "Could not update the profile." } });
   }
 });
 

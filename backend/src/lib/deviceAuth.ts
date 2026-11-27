@@ -25,22 +25,34 @@ import crypto from "crypto";
 export interface DeviceIdentity {
   kind: "device";
   deviceId: string;
+  /**
+   * Sensor id this credential is allowed to report for. Defaults to the device
+   * id — ***REMOVED***ESP32_DEVICE_KEYS="esp32_001:<secret>"***REMOVED*** authorises sensor
+   * ***REMOVED***esp32_001***REMOVED***. Use ***REMOVED***deviceId:key:sensorId***REMOVED*** when a gateway reports on behalf
+   * of a separately-provisioned station.
+   */
+  sensorId: string;
 }
 
-function parseDeviceKeys(): Map<string, string> {
-  const map = new Map<string, string>();
+interface DeviceCredential {
+  key: string;
+  sensorId: string;
+}
+
+function parseDeviceKeys(): Map<string, DeviceCredential> {
+  const map = new Map<string, DeviceCredential>();
   const multi = (process.env.ESP32_DEVICE_KEYS ?? "").trim();
   for (const pair of multi.split(",")) {
-    const idx = pair.indexOf(":");
-    if (idx > 0) {
-      const id = pair.slice(0, idx).trim();
-      const key = pair.slice(idx ***REMOVED*** 1).trim();
-      if (id && key) map.set(id, key);
-    }
+    const parts = pair.split(":");
+    if (parts.length < 2) continue;
+    const id = parts[0].trim();
+    const key = parts[1].trim();
+    const sensorId = (parts[2] ?? parts[0]).trim();
+    if (id && key) map.set(id, { key, sensorId: sensorId || id });
   }
   // Single-device shortcut for the first milestone device.
   const single = (process.env.ESP32_DEVICE_KEY ?? "").trim();
-  if (single && !map.has("esp32_001")) map.set("esp32_001", single);
+  if (single && !map.has("esp32_001")) map.set("esp32_001", { key: single, sensorId: "esp32_001" });
   return map;
 }
 
@@ -58,8 +70,8 @@ export function getDeviceIdentity(req: Request): DeviceIdentity | null {
   if (!deviceId || !deviceKey) return null;
   const configured = parseDeviceKeys().get(deviceId);
   // Unknown device or wrong key — same outcome, no oracle.
-  if (!configured || !secretsEqual(deviceKey, configured)) return null;
-  return { kind: "device", deviceId };
+  if (!configured || !secretsEqual(deviceKey, configured.key)) return null;
+  return { kind: "device", deviceId, sensorId: configured.sensorId };
 }
 
 export function deviceAuth(req: Request, res: Response, next: NextFunction): void {

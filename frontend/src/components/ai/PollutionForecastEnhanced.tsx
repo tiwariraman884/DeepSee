@@ -220,9 +220,22 @@ export function PollutionForecastEnhanced() {
     <Card className="border border-purple-500/20 bg-abyss-950/80">
       <CardHeader
         icon={<TrendingUp className="h-5 w-5 text-purple-400" />}
-        title="Pollution Spread Forecast"
-        subtitle="6-hour projected severity · heuristic dispersion model"
+        title="Illustrative Severity Projection"
+        subtitle="***REMOVED***1h to ***REMOVED***6h · demonstration model, not an ocean-current forecast"
       />
+
+      {/* Honest framing, directly under the title. The model behind this is a
+          Ridge polynomial regression trained on 500 randomly generated rows; it
+          reads only (current severity, trend sign, hour). It does not consume
+          currents, wind, bathymetry or temperature, so it cannot predict where
+          pollution will physically travel. Calling it a "spread forecast"
+          overstated a demonstration. */}
+      <p className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
+        <strong className="font-semibold">Illustrative projection.</strong>{" "}
+        This uses a synthetic-data regression model, not an oceanographic transport
+        simulation. It illustrates how severity <em>could</em> evolve for a chosen
+        trend; it is not a prediction of real spill movement.
+      </p>
 
       {/* Active Events Quick-Fill */}
       <div className="mb-4 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">

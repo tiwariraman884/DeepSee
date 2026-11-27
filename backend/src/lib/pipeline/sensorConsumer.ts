@@ -193,6 +193,12 @@ export class SensorConsumer {
     }
   }
 
+  /**
+   * Best-effort anomaly notification. The authoritative, id-linked alert for a
+   * dispatch is written by DroneDispatcher.dispatchDrone — this row is the
+   * notification-only copy and may be dropped (FK / stale-sensor cases) without
+   * breaking the incident record, which is why a failed insert is swallowed.
+   */
   private persistAlert(reading: SensorReadingEvent, mlResult: { score: number }): void {
     const alertId = ***REMOVED***alert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}***REMOVED***;
     try {

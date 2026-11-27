@@ -1,32 +1,127 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Waves, CheckCircle2, XCircle, AlertTriangle, Activity } from "lucide-react";
-import { routeMetadata } from "@/lib/seo";
 
-export const metadata = routeMetadata({
-  title: "Status",
-  description:
-    "DeepSea Guardian system status — real-time platform health, API status, and service availability. Monitor dashboard, map, AI assistant, and API uptime.",
-  path: "/status",
-});
+/**
+ * Platform status — backed by GET /api/ready and GET /api/health.
+ *
+ * This page used to be entirely fabricated: eight hardcoded services each with
+ * an invented uptime ("99.98%"), two invented incidents with dates and
+ * durations, and a hardcoded "All systems operational" banner. None of it was
+ * connected to anything. A status page that always says "operational" is worse
+ * than no status page — it actively misinforms during an outage.
+ *
+ * What it shows now is what the server actually reports:
+ *   - API          GET /api/health  → process up ***REMOVED*** database answers a query
+ *   - Database     checks.database  → real query latency
+ *   - Anomaly model checks.ml       → ready | starting | unavailable
+ *   - Sensor pipeline checks.sensorPipeline.active → ingest can be processed
+ *
+ * Uptime history is NOT displayed because the application does not record it;
+ * inventing a percentage would repeat the same defect. ***REMOVED***uptimeSeconds***REMOVED*** below is
+ * the live process uptime from the server, labelled as such.
+ */
 
-const services = [
-  { name: "Ocean Dashboard", status: "operational", uptime: "99.98%" },
-  { name: "Interactive Map", status: "operational", uptime: "99.97%" },
-  { name: "AI Assistant", status: "operational", uptime: "99.95%" },
-  { name: "Pollution Detection API", status: "operational", uptime: "99.99%" },
-  { name: "Drone Telemetry", status: "operational", uptime: "99.94%" },
-  { name: "Satellite Data Pipeline", status: "operational", uptime: "99.96%" },
-  { name: "Sensor Network", status: "degraded", uptime: "98.50%" },
-  { name: "Report Generation", status: "operational", uptime: "99.93%" },
-];
+interface ComponentStatus {
+  name: string;
+  status: "operational" | "degraded" | "down" | "unknown";
+  detail: string;
+}
 
-const incidents = [
-  { date: "2026-07-18", title: "Sensor Network Latency", status: "investigating", desc: "We're investigating increased latency in the South Pacific sensor array. Some data points may be delayed by up to 15 minutes." },
-  { date: "2026-07-10", title: "Map Tile Outage", status: "resolved", desc: "CartoDB tile outage affected map rendering for 45 minutes. Service restored and monitoring." },
-  { date: "2026-06-28", title: "AI Assistant Slowdown", status: "resolved", desc: "Increased query volume caused response delays. Auto-scaling resolved the issue within 30 minutes." },
-];
+interface Checks {
+  database?: { ok: boolean; latencyMs: number | null };
+  ml?: { ok: boolean; state: string; transport: string };
+  sensorPipeline?: { active: boolean };
+}
 
 export default function StatusPage() {
+  const [components, setComponents] = useState<ComponentStatus[] | null>(null);
+  const [processUptime, setProcessUptime] = useState<number | null>(null);
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
+  const [reachable, setReachable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const [healthRes, readyRes] = await Promise.all([
+          fetch("/api/health", { cache: "no-store" }),
+          fetch("/api/ready", { cache: "no-store" }),
+        ]);
+        const health = healthRes.ok ? await healthRes.json() : null;
+        const ready = await readyRes.json().catch(() => null);
+        if (cancelled) return;
+
+        // /api/health answers 503 when the database is unreachable, but the body
+        // is still JSON with the component detail — use whichever parsed.
+        const checks: Checks = health?.checks ?? ready?.checks ?? {};
+        setReachable(!!health || !!ready);
+
+        const list: ComponentStatus[] = [];
+        list.push({
+          name: "API Server",
+          status: health ? "operational" : "down",
+          detail: health
+            ? "Responding to requests"
+            : "No response from /api/health",
+        });
+        list.push({
+          name: "Telemetry Database",
+          status: checks.database?.ok ? "operational" : "down",
+          detail: checks.database?.ok
+            ? ***REMOVED***Query answered in ${checks.database.latencyMs ?? "?"} ms***REMOVED***
+            : "Database query failed",
+        });
+        list.push({
+          name: "Anomaly Detection Model",
+          status: checks.ml?.ok ? "operational" : checks.ml?.state === "starting" ? "degraded" : "down",
+          detail: checks.ml?.ok
+            ? ***REMOVED***Model loaded (${checks.ml.transport} transport)***REMOVED***
+            : checks.ml?.state === "starting"
+              ? "Model is loading"
+              : "Model unavailable — readings are stored without a verdict",
+        });
+        list.push({
+          name: "Sensor Pipeline",
+          status: checks.sensorPipeline?.active ? "operational" : "degraded",
+          detail: checks.sensorPipeline?.active
+            ? "Consumer → Dispatcher → Inspector running"
+            : "Not initialized on this instance — ingestion returns 503",
+        });
+        setComponents(list);
+        setProcessUptime(typeof health?.uptime === "number" ? health.uptime : ready?.uptime ?? null);
+        setLastChecked(new Date());
+      } catch {
+        if (cancelled) return;
+        setReachable(false);
+        setComponents(null);
+        setLastChecked(new Date());
+      }
+    };
+
+    load();
+    const interval = setInterval(load, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
+  const allOperational =
+    components !== null && components.every((c) => c.status === "operational");
+
+  const headline =
+    reachable === null
+      ? "Checking system status…"
+      : reachable === false
+        ? "Status endpoint unreachable"
+        : allOperational
+          ? "All components operational"
+          : "Some components degraded";
+
   return (
     <main id="main-content" className="overflow-hidden">
       <header className="absolute inset-x-0 top-0 z-50">
@@ -38,8 +133,8 @@ export default function StatusPage() {
             <span className="text-lg font-bold text-white">DeepSea Guardian</span>
           </Link>
           <div className="flex items-center gap-2 text-sm text-ocean-200/70">
-            <Activity className="h-4 w-4 text-biolum-400" />
-            <span>All systems operational</span>
+            <Activity className={***REMOVED***h-4 w-4 ${allOperational ? "text-biolum-400" : "text-coral-400"}***REMOVED***} />
+            <span>{headline}</span>
           </div>
         </div>
       </header>
@@ -51,11 +146,12 @@ export default function StatusPage() {
             <Activity className="h-3.5 w-3.5" /> System Status
           </span>
           <h1 className="mt-6 text-4xl font-bold text-white sm:text-5xl">
-            Platform{" "}
-            <span className="gradient-text">status</span>
+            Platform <span className="gradient-text">status</span>
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg text-ocean-200/70">
-            Real-time health monitoring for all DeepSea Guardian services.
+            Live health of the deployed backend components. Values are read from{" "}
+            <code className="text-ocean-200">/api/health</code> and{" "}
+            <code className="text-ocean-200">/api/ready</code> every 30 seconds.
           </p>
         </div>
       </section>
@@ -63,9 +159,9 @@ export default function StatusPage() {
       <section className="px-6 py-16">
         <div className="mx-auto max-w-4xl">
           <div className="grid gap-4">
-            {services.map((s) => (
+            {(components ?? []).map((s) => (
               <div key={s.name} className="glass rounded-2xl p-6">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     {s.status === "operational" ? (
                       <CheckCircle2 className="h-5 w-5 text-biolum-400" />
@@ -75,39 +171,54 @@ export default function StatusPage() {
                       <XCircle className="h-5 w-5 text-rose-400" />
                     )}
                     <div>
-                      <h3 className="font-medium text-white">{s.name}</h3>
-                      <p className="text-xs text-ocean-200/60 capitalize">{s.status}</p>
+                      <h2 className="font-medium text-white">{s.name}</h2>
+                      <p className="text-xs text-ocean-200/60">{s.detail}</p>
                     </div>
                   </div>
-                  <span className="text-sm font-medium text-ocean-200/70">{s.uptime} uptime</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="px-6 py-16">
-        <div className="mx-auto max-w-4xl">
-          <h2 className="text-center text-3xl font-bold text-white">Recent Incidents</h2>
-          <div className="mt-12 space-y-6">
-            {incidents.map((inc) => (
-              <div key={inc.date ***REMOVED*** inc.title} className="glass rounded-2xl p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-medium text-white">{inc.title}</h3>
-                    <p className="text-xs text-ocean-200/60">{inc.date}</p>
-                  </div>
-                  <span className={***REMOVED***rounded-full px-3 py-1 text-xs capitalize ${inc.status === "resolved" ? "bg-biolum-500/15 text-biolum-400" : "bg-coral-500/15 text-coral-400"}***REMOVED***}>
-                    {inc.status}
+                  <span className="whitespace-nowrap text-xs font-medium uppercase tracking-wide text-ocean-200/70">
+                    {s.status}
                   </span>
                 </div>
-                <p className="mt-3 text-sm text-ocean-200/70">{inc.desc}</p>
               </div>
             ))}
+
+            {components === null && (
+              <div className="glass rounded-2xl p-6">
+                <div className="flex items-center gap-3">
+                  <XCircle className="h-5 w-5 text-rose-400" />
+                  <div>
+                    <h2 className="font-medium text-white">Status unavailable</h2>
+                    <p className="text-xs text-ocean-200/60">
+                      The backend did not answer /api/health or /api/ready.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
+
+          <p className="mt-8 text-center text-xs text-ocean-200/50">
+            {lastChecked
+              ? ***REMOVED***Last checked ${lastChecked.toLocaleTimeString()}***REMOVED***
+              : "Not yet checked"}
+            {processUptime !== null &&
+              ***REMOVED*** · this server process has been up for ${formatUptime(processUptime)}***REMOVED***}
+            {" · "}
+            Historical availability is not recorded by this deployment, so no
+            uptime percentage is shown.
+          </p>
         </div>
       </section>
     </main>
   );
+}
+
+function formatUptime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "unknown";
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  if (d > 0) return ***REMOVED***${d}d ${h}h***REMOVED***;
+  if (h > 0) return ***REMOVED***${h}h ${m}m***REMOVED***;
+  return ***REMOVED***${m}m***REMOVED***;
 }

@@ -7,6 +7,7 @@ import { requireAuth } from "../lib/authMiddleware";
 import { validate } from "../lib/validate";
 import { pollutionForecastSchema } from "../lib/validation";
 import { mlServiceEnabled, mlServicePost } from "../lib/mlService";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -70,7 +71,7 @@ router.get("/", requireAuth, (req, res) => {
     }));
     return res.json({ pollution: mapped, total: mapped.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
@@ -88,7 +89,7 @@ router.get("/:id", requireAuth, (req, res) => {
     };
     return res.json({ event: mapped });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
@@ -100,26 +101,47 @@ router.post("/forecast", requireAuth, validate(pollutionForecastSchema), async (
 
   const inputData = { severity, trend, name };
 
+  // Every response from this endpoint is labelled. The model behind it is a
+  // Ridge polynomial regression trained on 500 randomly generated rows using
+  // (severity, trend sign, hour) only — it has no currents, wind, bathymetry or
+  // temperature input and therefore cannot model physical transport. Clients
+  // must not present it as a pollution-spread forecast.
+  const ILLUSTRATIVE = {
+    kind: "illustrative_projection",
+    isIllustrative: true,
+    notAPhysicalForecast: true,
+    disclosure:
+      "Illustrative severity projection from a synthetic-data regression model. " ***REMOVED***
+      "Not an oceanographic transport forecast and not a prediction of real spill movement.",
+    inputsUsed: ["severity", "trend", "hour"],
+    inputsNotUsed: ["currents", "wind", "bathymetry", "water_temperature", "location"],
+  };
+
   if (mlServiceEnabled()) {
     try {
       const forecast = await mlServicePost<any>("/forecast", inputData, 20000);
-      return res.json(forecast);
+      return res.json({ ...forecast, ...ILLUSTRATIVE });
     } catch (err: any) {
       console.warn("[ML Forecast] Service error:", err?.message);
       return res.status(502).json({ error: "ML forecast service unavailable" });
     }
   }
 
-  execFile(getPythonBin(), [scriptPath, JSON.stringify(inputData)], { cwd: mlDir }, (error, stdout, stderr) => {
+  execFile(getPythonBin(), [scriptPath, JSON.stringify(inputData)], { cwd: mlDir, timeout: 20_000 }, (error, stdout, stderr) => {
     if (error) {
-      console.error("[ML Forecast] Error:", stderr);
-      return res.status(500).json({ error: "Failed to run forecast", detail: stderr });
+      // Python stderr can contain absolute paths and a traceback — log it, do
+      // not ship it to the caller.
+      console.error("[ML Forecast] Error:", stderr || error.message);
+      return res.status(502).json({ error: "Forecast model unavailable" });
     }
     try {
       const result = JSON.parse(stdout.trim());
-      return res.json(result);
+      if (result?.status === "error") {
+        return res.status(502).json({ error: "Forecast model failed" });
+      }
+      return res.json({ ...result, ...ILLUSTRATIVE });
     } catch {
-      return res.status(500).json({ error: "Invalid response from model" });
+      return res.status(502).json({ error: "Invalid response from model" });
     }
   });
 });

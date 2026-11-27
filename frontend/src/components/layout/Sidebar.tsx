@@ -48,9 +48,11 @@ export function Sidebar() {
     <aside className="hidden md:flex w-[72px] shrink-0 flex-col border-r border-ocean-500/10 bg-abyss-950/60 backdrop-blur lg:w-64">
       <div className="flex items-center gap-2 px-3 py-5 lg:px-5">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl overflow-hidden bg-abyss-900/80 border border-ocean-500/20">
+          {/* Decorative: the brand name is rendered directly below/beside it. */}
           <Image
             src="/logo-icon.png"
-            alt="DeepSea Guardian"
+            alt=""
+            aria-hidden="true"
             width={36}
             height={36}
             className="object-contain"

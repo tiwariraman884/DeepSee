@@ -25,6 +25,13 @@ import { EventEmitter } from "events";
 import { getPythonBin, getMlDir } from "./python";
 import { mlServiceEnabled, mlServiceUrl, mlServicePost } from "./mlService";
 
+/**
+ * Default per-request budget for an in-process prediction. A resident model
+ * answers in ~1-5 ms; anything approaching this is a stuck child, and hanging
+ * forever would stall the sensor consumer (the caller awaits predict()).
+ */
+export const DEFAULT_PREDICT_TIMEOUT_MS = Number(process.env.ML_PREDICT_TIMEOUT_MS ?? 5000);
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 export interface MLPredictionInput {
   temperature: number;
@@ -160,7 +167,17 @@ class MLWorker extends EventEmitter {
           this.restartAttempts***REMOVED******REMOVED***;
           const delay = Math.min(1000 * this.restartAttempts, 10000);
           console.log(***REMOVED***[MLWorker] Restarting in ${delay}ms (attempt ${this.restartAttempts}/${this.MAX_RESTARTS})...***REMOVED***);
-          setTimeout(() => this.start().catch(console.error), delay);
+          // Track the restart in ***REMOVED***startPromise***REMOVED*** exactly as ensureStarted() does.
+          // The bare ***REMOVED***this.start().catch(...)***REMOVED*** here left startPromise null, so
+          // getLifecycleState() reported "unavailable" while a restart was in
+          // flight and a concurrent ensureStarted() could spawn a SECOND Python
+          // process — two processes sharing one stdin/stdout protocol.
+          setTimeout(() => {
+            if (this.stopped) return;
+            this.startPromise = this.start()
+              .catch((err) => { console.error("[MLWorker] Restart failed:", err?.message ?? err); })
+              .finally(() => { this.startPromise = null; });
+          }, delay).unref?.();
         } else {
           console.error("[MLWorker] Max restarts reached. Giving up.");
         }
@@ -201,7 +218,7 @@ class MLWorker extends EventEmitter {
   }
 
   /** Predict (async, sub-5ms once model is in RAM) */
-  async predict(input: MLPredictionInput, timeoutMs = 5000): Promise<MLPredictionResult> {
+  async predict(input: MLPredictionInput, timeoutMs = DEFAULT_PREDICT_TIMEOUT_MS): Promise<MLPredictionResult> {
     if (mlServiceEnabled()) {
       const t0 = Date.now();
       try {
@@ -273,18 +290,26 @@ class MLWorker extends EventEmitter {
     }
     if (this.process) {
       this.stopped = true; // exit handler must not auto-restart
-      this.process.kill("SIGTERM");
-      // Detach the child and its stdio pipes from the event loop so the parent
-      // (e.g. a Jest worker) can exit without waiting for the OS to reap the
-      // killed process.
-      try {
-        this.process.unref?.();
-        (this.process.stdin as any)?.unref?.();
-        (this.process.stdout as any)?.unref?.();
-        (this.process.stderr as any)?.unref?.();
-      } catch { /* already gone */ }
+      const child = this.process;
       this.process = null;
       this.ready = false;
+
+      // Order matters on Windows: SIGTERM is emulated as TerminateProcess, and
+      // destroying the parent's ends of the pipes first avoids EPIPE noise from
+      // the dying child's writes.
+      //
+      // ***REMOVED***.unref()***REMOVED*** alone was NOT sufficient and is why Jest kept printing
+      // "did not exit one second after the test run": unref only removes the
+      // handle from the event-loop ref count, it does not close the socket. Two
+      // pipe sockets stayed open after every stop(). ***REMOVED***.destroy()***REMOVED*** / ***REMOVED***.end()***REMOVED***
+      // actually release them. unref() is kept as a belt-and-braces measure for
+      // older Node versions where destroy() is not on the type.
+      try { child.stdin?.end(); } catch { /* already closed */ }
+      try { child.stdin?.destroy(); } catch { /* already destroyed */ }
+      try { child.stdout?.destroy(); } catch { /* already destroyed */ }
+      try { child.stderr?.destroy(); } catch { /* already destroyed */ }
+      try { child.unref?.(); } catch { /* already unref'd */ }
+      try { child.kill("SIGTERM"); } catch { /* already exited */ }
     }
   }
 }
