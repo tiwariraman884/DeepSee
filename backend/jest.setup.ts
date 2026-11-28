@@ -67,8 +67,58 @@ console.log = (...args: Parameters<typeof console.log>) => {
  * when absent so an explicit DEEPSEA_DATA_DIR (CI, a debugging session) still
  * wins.
  */
+// ── Canonical real-DB path (resolve symlinks so they can't bypass the guard) ──
+const _realDataDir = (() => {
+  const candidate = path.resolve(__dirname, "..", ".data");
+  try { return fs.realpathSync(candidate); } catch { return candidate; }
+})();
+
+/** True when ***REMOVED***p***REMOVED*** is inside (or equal to) the real .data directory. */
+function _isRealDataPath(p: string): boolean {
+  let resolved: string;
+  try { resolved = fs.realpathSync(p); } catch { resolved = path.resolve(p); }
+  return resolved === _realDataDir || resolved.startsWith(_realDataDir ***REMOVED*** path.sep);
+}
+
+/** True when ***REMOVED***p***REMOVED*** looks like a known production DB path pattern. */
+function _isProductionPath(p: string): boolean {
+  const abs = path.resolve(p);
+  // Block any path whose basename is deepsea.db and that lives in the repo .data
+  if (_isRealDataPath(abs)) return true;
+  // Also block relative aliases that resolve to .data (e.g. ".data", "./.data")
+  if (_isRealDataPath(path.resolve(abs))) return true;
+  return false;
+}
+
 if (!process.env.DEEPSEA_DATA_DIR) {
+  // No override → allocate a fresh temp directory per Jest worker.
   process.env.DEEPSEA_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "deepsea-jest-"));
+} else {
+  const override = process.env.DEEPSEA_DATA_DIR.trim();
+  const allowReal = process.env.ALLOW_TEST_ON_REAL_DB === "1";
+
+  // Reject the real .data directory and any symlink that resolves into it.
+  if (_isProductionPath(override) && !allowReal) {
+    throw new Error(
+      ***REMOVED***[jest.setup] FAIL-CLOSED: Refusing to run tests against the real database (${_realDataDir}). ***REMOVED*** ***REMOVED***
+      ***REMOVED***Unset DEEPSEA_DATA_DIR or set ALLOW_TEST_ON_REAL_DB=1 only if you understand the consequences.***REMOVED***
+    );
+  }
+
+  // Reject empty / whitespace-only overrides.
+  if (override.length === 0) {
+    throw new Error("[jest.setup] DEEPSEA_DATA_DIR is set but empty. Unset it to use an isolated temp directory.");
+  }
+
+  // Warn loudly if the real DB is intentionally unlocked.
+  if (_isProductionPath(override) && allowReal) {
+    console.warn(***REMOVED***[jest.setup] WARNING: ALLOW_TEST_ON_REAL_DB=1 — tests WILL read/write the real database at ${_realDataDir}***REMOVED***);
+  }
+
+  // Normalise to absolute path so db/index.ts sees a canonical path.
+  process.env.DEEPSEA_DATA_DIR = path.isAbsolute(override)
+    ? override
+    : path.resolve(process.cwd(), override);
 }
 
 /**
