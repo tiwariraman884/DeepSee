@@ -16,12 +16,13 @@ import { Router } from "express";
 import fs from "fs";
 import path from "path";
 import { dbQuery, dbQueryOne, isPostgresEnabled } from "../db/adapter";
-import { requireAuth } from "../lib/authMiddleware";
+import { requireAuth, requireAdmin } from "../lib/authMiddleware";
 import { eventBus } from "../lib/eventBus";
 import { sseManager } from "../lib/sseManager";
 import { mlWorker } from "../lib/mlWorker";
 import { getMlInferenceStats, getPipelineStats } from "../lib/runtimeMetrics";
-import { getDroneDispatcher, isSensorPipelineActive } from "../lib/sensorPipeline";
+import { getDroneDispatcher, getPipelineBackpressureStats, isSensorPipelineActive, kickOutboxWorker } from "../lib/sensorPipeline";
+import { getOutboxStats, redriveDeadOutboxEvent } from "../db/outbox";
 import { getDeviceDiagnostics } from "../lib/deviceRegistry";
 import { visionPipeline } from "../lib/vision/pipeline";
 
@@ -285,6 +286,39 @@ router.get("/intelligence", requireAuth, async (_req, res) => {
   } catch (err: any) {
     return res.status(500).json({ error: "Failed to assemble system intelligence" });
   }
+});
+
+router.get("/outbox", requireAdmin, async (_req, res) => {
+  try {
+    const backpressure = getPipelineBackpressureStats();
+    if (!isPostgresEnabled()) {
+      return res.json({ driver: "sqlite", backpressure, outbox: null });
+    }
+    const outbox = await getOutboxStats();
+    const deadEvents = await dbQuery<any>(
+      ***REMOVED***SELECT id, event_key, topic, scope_id, reading_id, correlation_id, attempts, max_attempts, error_class, last_error, last_attempt_at, created_at
+       FROM outbox_events WHERE status = 'dead' ORDER BY id DESC LIMIT 25***REMOVED***
+    );
+    return res.json({ driver: "postgres", backpressure, outbox, deadEvents });
+  } catch (err: any) {
+    return res.status(500).json({ error: "Failed to inspect outbox status" });
+  }
+});
+
+router.post("/outbox/:id/redrive", requireAdmin, async (req, res) => {
+  if (!isPostgresEnabled()) {
+    return res.status(400).json({ error: "Outbox redrive requires PostgreSQL mode" });
+  }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "Invalid outbox event id" });
+  }
+  const ok = await redriveDeadOutboxEvent(id);
+  if (!ok) {
+    return res.status(404).json({ error: "Dead outbox event not found" });
+  }
+  kickOutboxWorker();
+  return res.json({ status: "requeued", id });
 });
 
 export default router;

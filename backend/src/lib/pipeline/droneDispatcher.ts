@@ -258,12 +258,14 @@ export class DroneDispatcher {
       await dbExecute(
         ***REMOVED***INSERT INTO drone_inspections
          (id, drone_id, drone_name, alert_id, sensor_id, sensor_name, phase, eta_seconds, progress,
-          target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km)
-         VALUES ($1, $2, $3, $4, $5, $6, 'en_route', $7, 0, $8, $9, $10, $11, $12::jsonb, $13, $14, $15)***REMOVED***,
+          target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km, source_reading_id)
+         VALUES ($1, $2, $3, $4, $5, $6, 'en_route', $7, 0, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16)
+         ON CONFLICT DO NOTHING***REMOVED***,
         [
           inspectionId, drone.id, drone.name, alertId, anomaly.sensorId, anomaly.sensorName,
           selection.etaSeconds, targetLat, targetLng, currentLat, currentLng,
           JSON.stringify(pathCoordinates), startedAt, selection.reason, selection.distanceKm,
+          anomaly.reading?.readingId ?? null,
         ]
       );
     } catch (inspErr: any) {

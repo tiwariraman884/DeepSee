@@ -281,6 +281,10 @@ function runMigrations(db: any): void {
   addColumn("drone_inspections", "selection_reason TEXT");
   addColumn("drone_inspections", "distance_km REAL");
   addColumn("drone_inspections", "progress_label TEXT");
+  addColumn("alerts", "source_reading_id TEXT");
+  addColumn("drone_inspections", "source_reading_id TEXT");
+  try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_source_reading ON alerts(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
+  try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_inspections_source_reading ON drone_inspections(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
 
   // ── S03 Provenance columns & dataset/replay tables ────────────────────────
   addColumn("sensor_readings", "source_origin TEXT NOT NULL DEFAULT 'DEMO'");

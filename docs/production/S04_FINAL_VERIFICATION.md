@@ -1,0 +1,19 @@
+# S04 Final Verification — Durable Event Processing
+
+**Status:** ***REMOVED***S04_COMPLETE***REMOVED***  
+**Branch:** ***REMOVED***fix/critical-stabilization***REMOVED***  
+**Phase:** S04 — Durable Event Processing  
+**Database:** PostgreSQL 16 (***REMOVED***pg***REMOVED*** / ***REMOVED***pg.Pool***REMOVED***)  
+
+## S04 Acceptance Criteria Matrix (***REMOVED***S04-01***REMOVED*** – ***REMOVED***S04-08***REMOVED***)
+
+| Criterion | Description | Outcome | Verified Evidence |
+|---|---|---|---|
+| **S04-01** | Durable event lifecycle & persistent processing state | **PASS** | ***REMOVED***003_s04_outbox_hardening.sql***REMOVED*** (***REMOVED***last_attempt_at***REMOVED***, ***REMOVED***error_class***REMOVED***, ***REMOVED***worker_id***REMOVED***, ***REMOVED***correlation_id***REMOVED***), ***REMOVED***outbox.ts***REMOVED***, ***REMOVED***sensorPipeline.ts***REMOVED***. |
+| **S04-02** | Concurrent worker claiming & ownership | **PASS** | ***REMOVED***s04DurableOutbox.test.ts***REMOVED***: 4 competing workers claimed 12 disjoint jobs; ***REMOVED***renewOutboxLease***REMOVED*** ***REMOVED*** stale ***REMOVED***claim_token***REMOVED*** ack rejected (***REMOVED***false***REMOVED***). |
+| **S04-03** | Bounded retries & permanent failure handling | **PASS** | Transient ML outage throws from ***REMOVED***SensorConsumer***REMOVED*** (***REMOVED***throwOnMlUnavailable: true***REMOVED***), schedules jittered backoff, and recovers on retry; ***REMOVED***PermanentOutboxError***REMOVED*** -> ***REMOVED***'dead'***REMOVED***; ***REMOVED***last_error***REMOVED*** redacts DB credentials; ***REMOVED***POST /api/system/outbox/:id/redrive***REMOVED*** requeues ***REMOVED***'dead'***REMOVED*** events. |
+| **S04-04** | Crash, restart & interrupted-processing recovery | **PASS** | Partial crash after ***REMOVED***sensor_readings***REMOVED*** insert ***REMOVED*** expired ***REMOVED***'processing'***REMOVED*** claim recovered via ***REMOVED***processOutboxOnce()***REMOVED***, completing downstream alert without duplicating rows. |
+| **S04-05** | Downstream idempotency & event correlation | **PASS** | ***REMOVED***source_reading_id***REMOVED*** unique partial indexes on ***REMOVED***alerts***REMOVED*** and ***REMOVED***drone_inspections***REMOVED*** (***REMOVED***ON CONFLICT DO NOTHING***REMOVED***); duplicate signed ingest returned ***REMOVED***200 idempotent=true***REMOVED***. |
+| **S04-06** | Backpressure & worker lifecycle management | **PASS** | Configurable batch/concurrency/poll/lease/timeout, ***REMOVED***GET /api/system/outbox***REMOVED***, ***REMOVED***shutdownSensorPipelineAsync()***REMOVED*** awaits in-flight drain. Full 24-suite Jest run exited cleanly without ***REMOVED***--forceExit***REMOVED*** (***REMOVED***FPC-008***REMOVED*** resolved). |
+| **S04-07** | PostgreSQL, Docker & application regression verification | **PASS** | ***REMOVED***task-1439***REMOVED***: ***REMOVED***24/24***REMOVED*** suites, ***REMOVED***211/211***REMOVED*** tests passed on PostgreSQL 16 without ***REMOVED***--forceExit***REMOVED***. Docker Compose (***REMOVED***postgres***REMOVED*** ***REMOVED*** ***REMOVED***backend***REMOVED*** ***REMOVED*** ***REMOVED***frontend***REMOVED***) rebuilt cleanly (***REMOVED***migrationsApplied: 3***REMOVED***), signed E2E completed (***REMOVED***insp-1795895640981-mkhj3***REMOVED***, PDF ***REMOVED***6140***REMOVED*** bytes), ***REMOVED***/dashboard=200***REMOVED***, ***REMOVED***/reports=200***REMOVED***, restart ***REMOVED***/api/ready***REMOVED*** ***REMOVED***200***REMOVED***. |
+| **S04-08** | Event-processing documentation & pending-issue register | **PASS** | Created/updated S04 docs ***REMOVED*** ***REMOVED***MASTER_PHASE_TRACKER.md***REMOVED***, ***REMOVED***PENDING_ISSUES_REGISTER.md***REMOVED*** (***REMOVED***FPC-001***REMOVED***–***REMOVED***FPC-022***REMOVED***), ***REMOVED***FINAL_PRODUCTION_CLOSURE.md***REMOVED***. |

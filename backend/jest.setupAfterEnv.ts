@@ -39,8 +39,8 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!isPostgresEnabled()) return;
   try {
-    const { shutdownSensorPipelineForTests } = require("./src/lib/sensorPipeline");
-    shutdownSensorPipelineForTests();
+    const { shutdownSensorPipelineAsync } = require("./src/lib/sensorPipeline");
+    await shutdownSensorPipelineAsync();
   } catch { /* ignore */ }
   const schema = process.env.PG_TEST_SCHEMA?.trim();
   if (schema && /^deepsea_jest_/.test(schema)) {

@@ -29,6 +29,7 @@ export function missingMlFeatures(reading: {
 
 export interface SensorConsumerOptions {
   onAnomaly?: (event: AnomalyEvent) => void;
+  throwOnMlUnavailable?: boolean;
 }
 
 export class SensorConsumer {
@@ -90,6 +91,9 @@ export class SensorConsumer {
           ts: reading.timestamp,
         });
         console.warn("[Pipeline] ML inference unavailable; telemetry stored without verdict");
+        if (options.throwOnMlUnavailable) {
+          throw new Error("ML inference unavailable — outbox retry scheduled");
+        }
         return;
       }
 
@@ -100,7 +104,14 @@ export class SensorConsumer {
 
       const isNew = await this.persistReading(reading);
       if (!isNew) {
-        return;
+        // Retry recovery: if telemetry was already persisted on an earlier interrupted
+        // attempt, still complete missing downstream alert/dispatch if anomaly occurred.
+        if (!mlResult.isAnomaly || !reading.readingId) return;
+        const existingAlert = await dbQueryOne<{ id: string }>(
+          ***REMOVED***SELECT id FROM alerts WHERE source_reading_id = $1***REMOVED***,
+          [reading.readingId]
+        );
+        if (existingAlert) return;
       }
 
       sseManager.broadcast("sensor_update", {
@@ -266,12 +277,13 @@ export class SensorConsumer {
     }
   }
 
-  private async persistAlert(reading: SensorReadingEvent, mlResult: { score: number }): Promise<void> {
+  private async persistAlert(reading: SensorReadingEvent, _mlResult: { score: number }): Promise<void> {
     const alertId = ***REMOVED***alert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}***REMOVED***;
     try {
       await dbExecute(
-        ***REMOVED***INSERT INTO alerts (id, type, message, location, timestamp, read, resolved, category)
-         VALUES ($1, $2, $3, $4, $5, FALSE, FALSE, $6)***REMOVED***,
+        ***REMOVED***INSERT INTO alerts (id, type, message, location, timestamp, read, resolved, category, source_reading_id)
+         VALUES ($1, $2, $3, $4, $5, FALSE, FALSE, $6, $7)
+         ON CONFLICT DO NOTHING***REMOVED***,
         [
           alertId,
           "critical",
@@ -279,6 +291,7 @@ export class SensorConsumer {
           reading.sensorName,
           reading.timestamp,
           "pollution",
+          reading.readingId ?? null,
         ]
       );
     } catch { /* ignore */ }
