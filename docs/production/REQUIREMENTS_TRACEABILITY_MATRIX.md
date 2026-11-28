@@ -1,0 +1,45 @@
+# DeepSea Guardian — Requirements Traceability Matrix (RTM)
+
+**Date:** 2026-11-28  
+**Purpose:** Trace functional/non-functional requirements and Gate C guarantees (***REMOVED***GC-01***REMOVED***–***REMOVED***GC-12***REMOVED***) to ADRs, code modules, and test suites.
+
+---
+
+## 1. Gate C Guarantees Preservation Matrix
+
+> [!IMPORTANT]
+> Existing SQLite test passes verify the **current SQLite implementation**. In S02, every ***REMOVED***GC-01***REMOVED***–***REMOVED***GC-12***REMOVED*** check MUST be re-executed against PostgreSQL before claiming PostgreSQL compliance.
+
+| Gate C ID | Requirement | ADR / Module | Current SQLite Test | S02 Re-verification Trigger |
+|---|---|---|---|---|
+| **GC-01** | Duplicate readingId ***REMOVED*** payload -> no duplicate reading | ADR-003, ***REMOVED***sensors.ts***REMOVED***, ***REMOVED***sensorConsumer.ts***REMOVED*** | ***REMOVED***ingestIdempotency.test.ts***REMOVED***, Docker E2E | DB backend, Ingestion API, Event processing |
+| **GC-02** | Conflicting payload for readingId -> ***REMOVED***409***REMOVED*** | ***REMOVED***sensors.ts***REMOVED***, ***REMOVED***ingestion_records***REMOVED*** | ***REMOVED***ingestIdempotency.test.ts***REMOVED*** | DB backend, Ingestion API |
+| **GC-03** | Valid signed v2 request accepted | ADR-004, ***REMOVED***deviceAuth.ts***REMOVED*** | ***REMOVED***deviceReplayAuth.test.ts***REMOVED***, Docker E2E | Auth protocol, Ingestion API |
+| **GC-04** | Invalid signature rejected (***REMOVED***403***REMOVED***) | ***REMOVED***deviceAuth.ts***REMOVED***, ***REMOVED***app.ts***REMOVED*** (***REMOVED***rawBody***REMOVED***) | ***REMOVED***deviceReplayAuth.test.ts***REMOVED*** | Auth protocol |
+| **GC-05** | Expired timestamp rejected (***REMOVED***401***REMOVED***) | ***REMOVED***deviceAuth.ts***REMOVED*** | ***REMOVED***deviceReplayAuth.test.ts***REMOVED*** | Auth protocol |
+| **GC-06** | Reused nonce rejected (***REMOVED***403***REMOVED***) | ***REMOVED***deviceAuth.ts***REMOVED***, ***REMOVED***device_nonces***REMOVED*** | ***REMOVED***deviceReplayAuth.test.ts***REMOVED***, Docker E2E | DB backend, Auth protocol |
+| **GC-07** | Idempotency & replay survive restart | ***REMOVED***db/index.ts***REMOVED***, ***REMOVED***deviceAuth.ts***REMOVED***, ***REMOVED***sensors.ts***REMOVED*** | ***REMOVED***deviceReplayAuth.test.ts***REMOVED*** | DB backend, Deployment topology |
+| **GC-08** | Concurrent duplicates -> 1 reading, no dup mission/alert | ***REMOVED***sensors.ts***REMOVED***, ***REMOVED***sensorConsumer.ts***REMOVED***, ***REMOVED***droneDispatcher.ts***REMOVED*** | ***REMOVED***ingestIdempotency.test.ts***REMOVED*** | DB backend, Event processing |
+| **GC-09** | Interrupted queued reading recovers safely | ADR-003, ***REMOVED***sensorPipeline.ts***REMOVED***, ***REMOVED***sensorConsumer.ts***REMOVED*** | ***REMOVED***ingestIdempotency.test.ts***REMOVED*** | DB backend, Event processing |
+| **GC-10** | Production requires signed auth (***REMOVED***401***REMOVED*** on v1) | ***REMOVED***deviceAuth.ts***REMOVED***, ***REMOVED***docker-compose.yml***REMOVED*** | ***REMOVED***deviceReplayAuth.test.ts***REMOVED***, Docker E2E | Auth protocol, Docker config |
+| **GC-11** | Docker build ***REMOVED*** signed E2E workflow | ADR-010, ***REMOVED***docker-compose.yml***REMOVED***, ***REMOVED***backend/Dockerfile***REMOVED*** | Manual Docker E2E (***REMOVED***0a1e868***REMOVED***) | Docker config, ML serving, Deployment |
+| **GC-12** | Full backend typecheck ***REMOVED*** regression suite | ***REMOVED***backend/jest.config.json***REMOVED*** | ***REMOVED***tsc --noEmit***REMOVED*** ***REMOVED*** 21/21 suites (193 tests) | All backend/DB/ML/API changes |
+
+---
+
+## 2. Functional & NFR Traceability
+
+| Req ID | NFRs | ADR | Primary Module(s) | Existing Tests | Phase |
+|---|---|---|---|---|---|
+| **FR-01, FR-02** | NFR-10 | — | ***REMOVED***authMiddleware.ts***REMOVED***, ***REMOVED***routes/auth.ts***REMOVED***, ***REMOVED***validation.ts***REMOVED*** | ***REMOVED***security.test.ts***REMOVED***, ***REMOVED***api.test.ts***REMOVED*** | Done (Stage I) |
+| **FR-03, FR-04** | NFR-03, NFR-10 | ADR-004 | ***REMOVED***deviceAuth.ts***REMOVED***, ***REMOVED***routes/sensors.ts***REMOVED*** | ***REMOVED***deviceIngest.test.ts***REMOVED***, ***REMOVED***deviceReplayAuth.test.ts***REMOVED*** | Done (S02***REMOVED*** registry) |
+| **FR-05..FR-08** | NFR-05, NFR-06 | ADR-002, ADR-003 | ***REMOVED***validation.ts***REMOVED***, ***REMOVED***sensors.ts***REMOVED***, ***REMOVED***sensorPipeline.ts***REMOVED***, ***REMOVED***sensorConsumer.ts***REMOVED*** | ***REMOVED***ingestIdempotency.test.ts***REMOVED***, ***REMOVED***ingestGuard.test.ts***REMOVED*** | Done SQLite / S02 PG |
+| **FR-09** | NFR-09 | — | ***REMOVED***ml/simulate_live_data.py***REMOVED*** | Docker E2E | Done (72h soak pending) |
+| **FR-10, FR-11** | — | ADR-005 | ***REMOVED***DATA_ARCHITECTURE.md***REMOVED*** (planned adapters) | None yet | Post-S02 |
+| **FR-12** | — | ADR-005 | ***REMOVED***sensors.ts***REMOVED***, ***REMOVED***sensorConsumer.ts***REMOVED***, ***REMOVED***system.ts***REMOVED*** | ***REMOVED***deviceIngest.test.ts***REMOVED***, ***REMOVED***systemIntelligence.test.ts***REMOVED*** | Done / Extended S02 |
+| **FR-13, FR-14, FR-15** | NFR-04 | ADR-006 | ***REMOVED***mlWorker.ts***REMOVED***, ***REMOVED***speciesWorker.ts***REMOVED***, ***REMOVED***ml/main.py***REMOVED***, ***REMOVED***ml/*.py***REMOVED*** | ***REMOVED***pipeline.test.ts***REMOVED***, ***REMOVED***vision.test.ts***REMOVED***, ***REMOVED***ml/test_http.py***REMOVED*** | Done |
+| **FR-16..FR-18** | NFR-02 | ADR-008, ADR-009 | ***REMOVED***droneDispatcher.ts***REMOVED***, ***REMOVED***inspectionSimulator.ts***REMOVED***, ***REMOVED***incidentReport*.ts***REMOVED*** | ***REMOVED***droneSelection.test.ts***REMOVED***, ***REMOVED***inspection.test.ts***REMOVED***, ***REMOVED***incidentReport.test.ts***REMOVED***, ***REMOVED***e2e.test.ts***REMOVED*** | Done |
+| **FR-19, FR-20** | NFR-01, NFR-02 | ADR-007, ADR-012 | ***REMOVED***sseManager.ts***REMOVED***, ***REMOVED***app.ts***REMOVED***, ***REMOVED***storageHealth.ts***REMOVED*** | ***REMOVED***sse.test.ts***REMOVED***, ***REMOVED***dbMaintenance.test.ts***REMOVED*** | Done |
+| **FR-21** | NFR-10 | ADR-012 | Planned ***REMOVED***audit_logs***REMOVED*** | None yet | S02 / Post-S02 |
+| **FR-22** | NFR-07, NFR-08, NFR-12 | ADR-011 | ***REMOVED***scripts/db-maintenance.js***REMOVED*** | ***REMOVED***dbMaintenance.test.ts***REMOVED***, ***REMOVED***testIsolation.test.ts***REMOVED*** | Done SQLite / S02 PG |
+| **FR-23, FR-24** | — | ADR-004 | ***REMOVED***hardware/esp32/***REMOVED*** | None | Stage II / III |

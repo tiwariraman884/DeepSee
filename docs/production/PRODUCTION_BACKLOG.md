@@ -13,3 +13,11 @@
    - Existing ***REMOVED***.data/deepsea.db***REMOVED*** has ***REMOVED***auto_vacuum=0***REMOVED***; run ***REMOVED***node scripts/db-maintenance.js --enable-incremental***REMOVED*** during a planned maintenance window.
 4. **PostgreSQL / Redis Migration**:
    - Replace SQLite ***REMOVED***ingestion_records***REMOVED*** / ***REMOVED***device_nonces***REMOVED*** and in-memory ***REMOVED***EventBus***REMOVED*** with PostgreSQL ***REMOVED*** Redis/Kafka when scaling beyond single-node deployment.
+5. **PostGIS Spatial Queries & MPA Geofencing** (ADR-008):
+   - Add PostGIS ***REMOVED***GEOGRAPHY(Point, 4326)***REMOVED*** ***REMOVED*** ***REMOVED***GiST***REMOVED*** index when polygon geofencing or >50k spatial entities are introduced.
+6. **Horizontal SSE Fan-Out via Redis Pub/Sub** (ADR-007):
+   - Introduce Redis Pub/Sub only if scaling ***REMOVED***> 1***REMOVED*** backend API replica or ***REMOVED***> 200***REMOVED*** concurrent SSE clients.
+7. **Structured JSON Logging, Prometheus ***REMOVED***/metrics***REMOVED*** & OpenTelemetry** (ADR-012):
+   - Add header-redacting JSON logs, ***REMOVED***/metrics***REMOVED*** endpoint, and 72-hour soak monitoring post-S02.
+8. **WCAG 2.2 AA Full Audit Closure** (***REMOVED***NFR-11***REMOVED***):
+   - Complete manual ***REMOVED*** ***REMOVED***axe-core***REMOVED*** AA verification across all dashboard routes before Gate D public release.
