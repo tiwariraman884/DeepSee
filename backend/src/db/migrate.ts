@@ -28,7 +28,7 @@ export async function runPgMigrations(schemaOverride?: string): Promise<string[]
   try {
     if (schema) {
       await client.query(***REMOVED***CREATE SCHEMA IF NOT EXISTS "${schema}"***REMOVED***);
-      await client.query(***REMOVED***SET search_path TO "${schema}", public***REMOVED***);
+      await client.query(***REMOVED***SET search_path TO "${schema}"***REMOVED***);
     }
 
     await client.query("SELECT pg_advisory_lock($1)", [MIGRATION_LOCK_ID]);

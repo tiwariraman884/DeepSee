@@ -22,6 +22,7 @@
  */
 
 import { EventEmitter } from "events";
+import type { DataProvenance } from "./provenance";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -42,10 +43,11 @@ export interface SensorReadingEvent {
    *                     explicitly marked, never real hardware)
    *   "manual"        — user/browser-submitted reading
    */
-  source?: "simulated" | "hardware" | "hardware_test" | "manual";
+  source?: "simulated" | "hardware" | "hardware_test" | "manual" | "observed_api" | "historical_dataset" | "model_derived";
   deviceId?: string;
   readingId?: string;
   payloadHash?: string;
+  provenance?: DataProvenance;
 }
 
 export interface AnomalyEvent {

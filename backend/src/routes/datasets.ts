@@ -1,0 +1,129 @@
+/**
+ * S03 — Scientific Datasets, Adapters, Scenarios & Historical Replay API
+ */
+import { Router } from "express";
+import { dbQuery, parseJsonField } from "../db/adapter";
+import { requireAuth, requireAdmin } from "../lib/authMiddleware";
+import { listAdapterDescriptors } from "../lib/dataAdapters/registry";
+import { importArgoCsvSample } from "../lib/dataAdapters/importer";
+import { SCENARIO_CATALOG, SCENARIO_IDS, generateScenarioSteps, ScenarioId } from "../lib/simulation/scenarioEngine";
+import {
+  createReplaySession,
+  getReplaySession,
+  listReplaySessions,
+  stepReplaySession,
+  transitionReplaySession,
+} from "../lib/simulation/replayEngine";
+import { internalServerError } from "../lib/httpErrors";
+
+const router = Router();
+
+router.get("/adapters", requireAuth, (_req, res) => {
+  res.json({ adapters: listAdapterDescriptors() });
+});
+
+router.get("/scenarios", requireAuth, (_req, res) => {
+  res.json({ scenarios: Object.values(SCENARIO_CATALOG) });
+});
+
+router.post("/scenarios/:id/preview", requireAuth, (req, res) => {
+  const id = req.params.id as ScenarioId;
+  if (!SCENARIO_IDS.includes(id)) {
+    return res.status(404).json({ error: ***REMOVED***Unknown scenario: ${id}***REMOVED*** });
+  }
+  const steps = generateScenarioSteps(id, {
+    deviceId: typeof req.body?.deviceId === "string" ? req.body.deviceId : undefined,
+    seed: typeof req.body?.seed === "number" ? req.body.seed : undefined,
+    steps: typeof req.body?.steps === "number" ? Math.min(20, Math.max(1, req.body.steps)) : undefined,
+  });
+  return res.json({ scenario: SCENARIO_CATALOG[id], steps });
+});
+
+router.get("/imports", requireAuth, async (_req, res) => {
+  try {
+    const rows = await dbQuery<any>(***REMOVED***SELECT * FROM dataset_imports ORDER BY retrieved_at DESC LIMIT 50***REMOVED***);
+    return res.json({
+      imports: rows.map((r) => ({
+        ...r,
+        variables: parseJsonField(r.variables_json, []),
+        missingVariables: parseJsonField(r.missing_vars_json, []),
+        metadata: parseJsonField(r.metadata_json, {}),
+      })),
+    });
+  } catch (err) {
+    return internalServerError(res, err);
+  }
+});
+
+router.post("/import/argo", requireAdmin, async (req, res) => {
+  try {
+    const csvText = typeof req.body?.csvText === "string" ? req.body.csvText : "";
+    if (!csvText.trim()) {
+      return res.status(400).json({ error: "csvText is required" });
+    }
+    const maxRows = typeof req.body?.maxRows === "number" ? Math.min(200, Math.max(1, req.body.maxRows)) : 50;
+    const summary = await importArgoCsvSample({
+      csvText,
+      sourceUrl: typeof req.body?.sourceUrl === "string" ? req.body.sourceUrl : undefined,
+      datasetVersion: typeof req.body?.datasetVersion === "string" ? req.body.datasetVersion : undefined,
+      maxRows,
+    });
+    return res.status(201).json({ import: summary });
+  } catch (err) {
+    return internalServerError(res, err);
+  }
+});
+
+router.get("/replay", requireAuth, async (_req, res) => {
+  try {
+    const sessions = await listReplaySessions();
+    return res.json({ sessions });
+  } catch (err) {
+    return internalServerError(res, err);
+  }
+});
+
+router.post("/replay", requireAdmin, async (req, res) => {
+  try {
+    const datasetId = typeof req.body?.datasetId === "string" ? req.body.datasetId : "ArgoFloats";
+    const speedMultiplier = typeof req.body?.speedMultiplier === "number" ? req.body.speedMultiplier : 10;
+    const session = await createReplaySession({
+      datasetId,
+      datasetImportId: typeof req.body?.datasetImportId === "string" ? req.body.datasetImportId : null,
+      scenarioId: typeof req.body?.scenarioId === "string" ? req.body.scenarioId : "historical_replay",
+      speedMultiplier,
+    });
+    return res.status(201).json({ session });
+  } catch (err) {
+    return internalServerError(res, err);
+  }
+});
+
+router.post("/replay/:id/step", requireAdmin, async (req, res) => {
+  try {
+    const batchSize = typeof req.body?.batchSize === "number" ? req.body.batchSize : 5;
+    const result = await stepReplaySession(String(req.params.id), batchSize);
+    return res.json(result);
+  } catch (err) {
+    return internalServerError(res, err);
+  }
+});
+
+router.post("/replay/:id/:action", requireAdmin, async (req, res) => {
+  try {
+    const action = String(req.params.action);
+    if (!["start", "pause", "resume", "stop"].includes(action)) {
+      return res.status(400).json({ error: ***REMOVED***Unsupported replay action: ${action}***REMOVED*** });
+    }
+    const session = await transitionReplaySession(
+      String(req.params.id),
+      action as "start" | "pause" | "resume" | "stop"
+    );
+    if (!session) return res.status(404).json({ error: "Replay session not found" });
+    return res.json({ session });
+  } catch (err) {
+    return internalServerError(res, err);
+  }
+});
+
+export default router;

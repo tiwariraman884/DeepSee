@@ -55,7 +55,10 @@ router.get("/", requireAuth, async (req, res) => {
     let provenance = new Map<string, any>();
     try {
       const prov = await dbQuery<any>(
-        ***REMOVED***SELECT DISTINCT ON (sensor_id) sensor_id, source, device_id, recorded_at AS last_at
+        ***REMOVED***SELECT DISTINCT ON (sensor_id)
+           sensor_id, source, device_id, recorded_at AS last_at,
+           source_origin, acquisition_mode, source_provider, dataset_id,
+           observed_at, replayed_at, ml_ready, missing_features
          FROM sensor_readings ORDER BY sensor_id, recorded_at DESC***REMOVED***
       );
       provenance = new Map(prov.map((p) => [p.sensor_id, p]));
@@ -79,6 +82,14 @@ router.get("/", requireAuth, async (req, res) => {
         ...(p?.source ? { source: p.source } : {}),
         ...(p?.device_id ? { deviceId: p.device_id } : {}),
         ...(p?.last_at ? { lastReadingAt: p.last_at } : {}),
+        ...(p?.source_origin ? { sourceOrigin: p.source_origin } : {}),
+        ...(p?.acquisition_mode ? { acquisitionMode: p.acquisition_mode } : {}),
+        ...(p?.source_provider ? { sourceProvider: p.source_provider } : {}),
+        ...(p?.dataset_id ? { datasetId: p.dataset_id } : {}),
+        ...(p?.observed_at ? { observedAt: p.observed_at } : {}),
+        ...(p?.replayed_at ? { replayedAt: p.replayed_at } : {}),
+        ...(p?.ml_ready !== undefined ? { mlReady: toBool(p.ml_ready) } : {}),
+        ...(p?.missing_features ? { missingFeatures: parseJsonField(p.missing_features, []) } : {}),
       };
     });
     return res.json({ sensors: mapped, total: mapped.length });

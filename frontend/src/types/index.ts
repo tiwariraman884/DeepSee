@@ -109,6 +109,17 @@ export interface Sensor {
   };
   status: "online" | "offline" | "maintenance"; // extension
   updatedAt: string;
+  source?: string;
+  deviceId?: string;
+  lastReadingAt?: string;
+  sourceOrigin?: "DEMO" | "SYNTHETIC" | "OBSERVED" | "MODELLED" | "PHYSICAL";
+  acquisitionMode?: string;
+  sourceProvider?: string;
+  datasetId?: string;
+  observedAt?: string;
+  replayedAt?: string;
+  mlReady?: boolean;
+  missingFeatures?: string[];
 }
 
 export type MissionStatus = "active" | "completed" | "scheduled" | "aborted";

@@ -84,8 +84,8 @@ class MLWorker extends EventEmitter {
         signal: AbortSignal.timeout(15000), cache: "no-store",
       });
       if (!response.ok) throw new Error(***REMOVED***ML service health returned ${response.status}***REMOVED***);
-      const data = await response.json() as { status?: string; modelAvailable?: boolean };
-      if (data.status !== "ok" || data.modelAvailable !== true) {
+      const data = await response.json() as { status?: string; modelAvailable?: boolean; anomalyModel?: boolean };
+      if (data.status !== "ok" || (data.modelAvailable !== true && data.anomalyModel !== true)) {
         throw new Error("Remote ML anomaly model unavailable");
       }
       this.ready = true;

@@ -282,6 +282,62 @@ function runMigrations(db: any): void {
   addColumn("drone_inspections", "distance_km REAL");
   addColumn("drone_inspections", "progress_label TEXT");
 
+  // ── S03 Provenance columns & dataset/replay tables ────────────────────────
+  addColumn("sensor_readings", "source_origin TEXT NOT NULL DEFAULT 'DEMO'");
+  addColumn("sensor_readings", "acquisition_mode TEXT NOT NULL DEFAULT 'LEGACY_UNSPECIFIED'");
+  addColumn("sensor_readings", "source_provider TEXT");
+  addColumn("sensor_readings", "dataset_id TEXT");
+  addColumn("sensor_readings", "dataset_version TEXT");
+  addColumn("sensor_readings", "scenario_id TEXT");
+  addColumn("sensor_readings", "replay_session_id TEXT");
+  addColumn("sensor_readings", "observed_at TEXT");
+  addColumn("sensor_readings", "replayed_at TEXT");
+  addColumn("sensor_readings", "ingested_at TEXT");
+  addColumn("sensor_readings", "lat REAL");
+  addColumn("sensor_readings", "lng REAL");
+  addColumn("sensor_readings", "depth_m REAL");
+  addColumn("sensor_readings", "unit_system TEXT NOT NULL DEFAULT 'SI_MARINE'");
+  addColumn("sensor_readings", "quality_flags TEXT NOT NULL DEFAULT '{}'");
+  addColumn("sensor_readings", "schema_version INTEGER NOT NULL DEFAULT 2");
+  addColumn("sensor_readings", "ml_ready INTEGER NOT NULL DEFAULT 0");
+  addColumn("sensor_readings", "missing_features TEXT NOT NULL DEFAULT '[]'");
+  db.exec(***REMOVED***
+    CREATE TABLE IF NOT EXISTS dataset_imports (
+      id                TEXT PRIMARY KEY,
+      provider          TEXT NOT NULL,
+      dataset_id        TEXT NOT NULL,
+      dataset_version   TEXT,
+      source_url        TEXT NOT NULL,
+      license           TEXT NOT NULL,
+      attribution       TEXT NOT NULL,
+      retrieved_at      TEXT NOT NULL,
+      checksum_sha256   TEXT,
+      record_count      INTEGER NOT NULL DEFAULT 0,
+      imported_count    INTEGER NOT NULL DEFAULT 0,
+      rejected_count    INTEGER NOT NULL DEFAULT 0,
+      ml_ready_count    INTEGER NOT NULL DEFAULT 0,
+      variables_json    TEXT NOT NULL DEFAULT '[]',
+      missing_vars_json TEXT NOT NULL DEFAULT '[]',
+      metadata_json     TEXT NOT NULL DEFAULT '{}',
+      created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS replay_sessions (
+      id                TEXT PRIMARY KEY,
+      dataset_import_id TEXT,
+      dataset_id        TEXT NOT NULL,
+      scenario_id       TEXT NOT NULL DEFAULT 'historical_replay',
+      speed_multiplier  REAL NOT NULL DEFAULT 1.0,
+      status            TEXT NOT NULL,
+      total_records     INTEGER NOT NULL DEFAULT 0,
+      replayed_records  INTEGER NOT NULL DEFAULT 0,
+      cursor_index      INTEGER NOT NULL DEFAULT 0,
+      started_at        TEXT,
+      paused_at         TEXT,
+      completed_at      TEXT,
+      updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  ***REMOVED***);
+
   // ── Vision frames ***REMOVED*** evidence provenance (Phase 6D) ─────────────────────────
   // Additive ***REMOVED*** nullable: all historical rows keep working.
   db.exec(***REMOVED***

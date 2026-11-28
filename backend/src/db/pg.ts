@@ -72,15 +72,9 @@ export function getPgPool(): Pool {
   const cfg = buildPoolConfig();
   _pool = new Pool(cfg);
 
-  // If PG_TEST_SCHEMA is active, pin search_path on every acquired connection.
   const schema = _activeSchema ?? process.env.PG_TEST_SCHEMA?.trim() ?? null;
-  if (schema) {
-    if (!/^[a-z_][a-z0-9_]*$/i.test(schema)) {
-      throw new Error(***REMOVED***Invalid PG_TEST_SCHEMA identifier: ${schema}***REMOVED***);
-    }
-    _pool.on("connect", (client) => {
-      client.query(***REMOVED***SET search_path TO "${schema}", public***REMOVED***).catch(() => {});
-    });
+  if (schema && !/^[a-z_][a-z0-9_]*$/i.test(schema)) {
+    throw new Error(***REMOVED***Invalid PG_TEST_SCHEMA identifier: ${schema}***REMOVED***);
   }
 
   _pool.on("error", (err) => {

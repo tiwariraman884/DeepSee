@@ -1,62 +1,73 @@
 """
-DeepSea Live Data Simulator — v2 (Pipeline-Connected)
-=======================================================
-Ye script MQTT sensor behavior simulate karta hai.
-
-Pehle: Direct SQLite write karta tha (database ko bypass karta tha)
-Ab:    POST /api/sensors/ingest → EventBus → ML Worker → SQLite WAL → SSE
-
-Isse poora pipeline test hota hai:
-  Simulator → HTTP POST → Express → EventBus → ML (RAM) → SQLite → SSE → Dashboard
-
-- Every 3 seconds ek sensor reading generate hoti hai
-- 5% chance of anomaly injection (chemical spill simulation)
-- Agar backend down ho toh gracefully direct DB fallback karta hai
+DeepSea Virtual Sensor Network Simulator — S03-04 / S03-05
+==========================================================
+Configurable, deterministic virtual sensor network supporting:
+  - Configurable device count (10-device dev / 100-device initial-prod profiles)
+  - Configurable interval, geographic locations, supported measurements, seed, duration
+  - All 8 deterministic scenarios:
+      normal_environmental, sudden_multivariate_anomaly, gradual_environmental_change,
+      low_dissolved_oxygen, sensor_disconnection, missing_measurements,
+      delayed_telemetry, duplicate_transmission
+  - Protocol v2 HMAC-SHA256 signed ingestion with fresh timestamp ***REMOVED*** nonce per attempt
+  - Stable readingId across legitimate retries
+  - Graceful SIGINT/SIGTERM shutdown with zero uncontrolled processes
 """
-import sqlite3
-import json
-import time
-import random
+import argparse
 import datetime
-import sys
-import os
-import uuid
-import hmac
 import hashlib
-import urllib.request
+import hmac
+import json
+import os
+import random
+import signal
+import sys
+import time
 import urllib.error
 import urllib.parse
+import urllib.request
+import uuid
 
-# ─── Config ────────────────────────────────────────────────────────────────────
-DB_PATH        = r"backend\.data\deepsea.db"
-INGEST_URL     = os.environ.get("DEEPSEA_INGEST_URL", "http://localhost:5000/api/sensors/ingest")
-DEVICE_ID      = os.environ.get("DEEPSEA_DEVICE_ID", "esp32_001")
-DEVICE_SECRET  = os.environ.get("DEEPSEA_DEVICE_SECRET") or os.environ.get("ESP32_DEVICE_KEY", "")
-TICK_INTERVAL  = 15     # seconds between readings
-ANOMALY_CHANCE = 0.05   # 5% chance per tick
+DEFAULT_INGEST_URL = os.environ.get("DEEPSEA_INGEST_URL", "http://127.0.0.1:5000/api/sensors/ingest")
+DEFAULT_DEVICE_ID = os.environ.get("DEEPSEA_DEVICE_ID", "esp32_001")
+DEFAULT_DEVICE_SECRET = os.environ.get("DEEPSEA_DEVICE_SECRET") or os.environ.get("ESP32_DEVICE_KEY", "")
 
-# ─── Helpers ───────────────────────────────────────────────────────────────────
-def get_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+SCENARIOS = (
+    "normal_environmental",
+    "sudden_multivariate_anomaly",
+    "gradual_environmental_change",
+    "low_dissolved_oxygen",
+    "sensor_disconnection",
+    "missing_measurements",
+    "delayed_telemetry",
+    "duplicate_transmission",
+)
 
-def drift(val, spread, lo, hi):
-    return round(max(lo, min(hi, val ***REMOVED*** random.uniform(-spread, spread))), 2)
+_STOP_REQUESTED = False
 
-def sign_v2_headers(url: str, body_bytes: bytes) -> dict:
-    """Build Protocol v2 HMAC-SHA256 headers when DEVICE_SECRET is configured."""
+
+def _handle_signal(_signum, _frame):
+    global _STOP_REQUESTED
+    _STOP_REQUESTED = True
+
+
+signal.signal(signal.SIGINT, _handle_signal)
+if hasattr(signal, "SIGTERM"):
+    signal.signal(signal.SIGTERM, _handle_signal)
+
+
+def sign_v2_headers(url: str, body_bytes: bytes, device_id: str, device_secret: str) -> dict:
+    """Build Protocol v2 HMAC-SHA256 headers with fresh timestamp and nonce."""
     headers = {"Content-Type": "application/json"}
-    if not DEVICE_SECRET:
+    if not device_secret:
         return headers
     ts = str(int(time.time()))
     nonce = str(uuid.uuid4())
     path = urllib.parse.urlsplit(url).path or "/api/sensors/ingest"
     body_sha = hashlib.sha256(body_bytes).hexdigest()
     canonical = "\n".join(["v2", "POST", path, ts, nonce, body_sha])
-    sig = hmac.new(DEVICE_SECRET.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    sig = hmac.new(device_secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
     headers.update({
-        "X-Device-Id": DEVICE_ID,
+        "X-Device-Id": device_id,
         "X-Device-Protocol": "v2",
         "X-Device-Timestamp": ts,
         "X-Device-Nonce": nonce,
@@ -65,150 +76,134 @@ def sign_v2_headers(url: str, body_bytes: bytes) -> dict:
     })
     return headers
 
-def post_to_pipeline(payload: dict) -> bool:
-    """POST sensor reading to EventBus pipeline via HTTP (with readingId & v2 signing if configured)."""
+
+def generate_reading(rng: random.Random, scenario: str, step: int, device_idx: int, measurements: list[str]) -> dict:
+    """Generate a deterministic scenario reading for one device and step."""
+    vals = {
+        "temperature": round(rng.uniform(2.8, 3.6), 2),
+        "ph": round(rng.uniform(7.95, 8.15), 2),
+        "salinity": round(rng.uniform(34.2, 34.8), 2),
+        "oxygen": round(rng.uniform(4.8, 5.6), 2),
+        "turbidity": round(rng.uniform(0.2, 0.7), 2),
+    }
+
+    if scenario == "sudden_multivariate_anomaly" and step >= 1:
+        vals.update({"ph": round(rng.uniform(5.6, 6.2), 2), "oxygen": round(rng.uniform(1.2, 1.8), 2), "turbidity": round(rng.uniform(15.0, 22.0), 2)})
+    elif scenario == "gradual_environmental_change":
+        vals["ph"] = round(max(5.0, 8.05 - step * 0.25), 2)
+        vals["oxygen"] = round(max(1.0, 5.2 - step * 0.55), 2)
+        vals["turbidity"] = round(0.4 ***REMOVED*** step * 2.2, 2)
+    elif scenario == "low_dissolved_oxygen":
+        vals["oxygen"] = round(rng.uniform(1.1, 1.9), 2)
+    elif scenario == "missing_measurements":
+        vals.pop("ph", None)
+        vals.pop("turbidity", None)
+
+    return {k: v for k, v in vals.items() if k in measurements}
+
+
+def post_reading(url: str, payload: dict, device_id: str, device_secret: str, timeout: float = 5.0) -> tuple[int, dict]:
+    data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    headers = sign_v2_headers(url, data, device_id, device_secret)
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
-        if "readingId" not in payload:
-            payload["readingId"] = f"sim-{uuid.uuid4()}"
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            INGEST_URL,
-            data=data,
-            headers=sign_v2_headers(INGEST_URL, data),
-            method="POST"
-        )
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            return resp.status in (200, 202)
-    except Exception:
-        return False
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        try:
+            body = json.loads(err.read().decode("utf-8"))
+        except Exception:
+            body = {"error": str(err)}
+        return err.code, body
 
-def write_direct_db(sensor_id: str, reading: dict, now: str):
-    """Fallback: write directly to SQLite if backend is down."""
-    try:
-        conn = get_conn()
-        conn.execute(
-            "UPDATE sensors SET last_reading_json=?, updated_at=? WHERE id=?",
-            (json.dumps(reading), now, sensor_id)
-        )
-        conn.execute(
-            "INSERT INTO sensor_readings (sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at) VALUES (?,?,?,?,?,?,?)",
-            (sensor_id, reading.get("ph"), reading.get("temp"),
-             reading.get("salinity"), reading.get("oxygen"), reading.get("turbidity"), now)
-        )
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        pass
 
-# ─── Startup ────────────────────────────────────────────────────────────────────
-print("=" * 60)
-print(" DeepSea Live Sensor Simulator v2 — Pipeline Mode")
-print("=" * 60)
-print(f"  Endpoint : {INGEST_URL}")
-print(f"  Interval : {TICK_INTERVAL}s | Anomaly chance: {ANOMALY_CHANCE*100:.0f}%")
-print(f"  Pipeline : Simulator -> HTTP -> EventBus -> ML(RAM) -> SQLite -> SSE")
-print("=" * 60)
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="DeepSea Virtual Sensor Network Simulator v2")
+    p.add_argument("--devices", type=int, default=1, help="Virtual device count (e.g., 10 or 100)")
+    p.add_argument("--interval", type=float, default=30.0, help="Telemetry interval in seconds")
+    p.add_argument("--locations", type=str, default="18.25,-77.25", help="Semicolon-separated lat,lng pairs")
+    p.add_argument("--measurements", type=str, default="temperature,ph,salinity,oxygen,turbidity")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--duration", type=float, default=0.0, help="Max duration in seconds (0 = until max-ticks)")
+    p.add_argument("--max-ticks", type=int, default=1, help="Number of ticks to run (0 = infinite)")
+    p.add_argument("--device-id", type=str, default=DEFAULT_DEVICE_ID)
+    p.add_argument("--device-secret", type=str, default=DEFAULT_DEVICE_SECRET)
+    p.add_argument("--ingest-url", type=str, default=DEFAULT_INGEST_URL)
+    p.add_argument("--scenario", type=str, default="normal_environmental", choices=SCENARIOS)
+    p.add_argument("--dry-run", action="store_true", help="Print generated payloads without HTTP POST")
+    return p.parse_args(argv)
 
-# Test if backend is reachable
-try:
-    urllib.request.urlopen("http://localhost:5000/api/health", timeout=3)
-    pipeline_mode = True
-    print("  ✅ Backend reachable — using PIPELINE mode (full stack)")
-except Exception:
-    pipeline_mode = False
-    print("  ⚠️  Backend offline — using DIRECT DB fallback mode")
-print()
 
-# ─── Main simulation loop ───────────────────────────────────────────────────────
-tick = 0
-pipeline_ok_count = 0
-pipeline_fail_count = 0
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    rng = random.Random(args.seed)
+    measurements = [m.strip() for m in args.measurements.split(",") if m.strip()]
+    locations = []
+    for pair in args.locations.split(";"):
+        parts = [float(x) for x in pair.split(",") if x.strip()]
+        if len(parts) == 2:
+            locations.append((parts[0], parts[1]))
+    if not locations:
+        locations = [(18.25, -77.25)]
 
-while True:
-    try:
-        conn = get_conn()
-        sensors = conn.execute("SELECT id, name, last_reading_json FROM sensors WHERE online=1").fetchall()
-        conn.close()
-        now = datetime.datetime.utcnow().isoformat() ***REMOVED*** "Z"
+    start_time = time.monotonic()
+    tick = 0
+    sent = 0
+    ok = 0
+    prev_payload = None
 
-        for s in sensors:
-            try:
-                reading = json.loads(s["last_reading_json"]) if s["last_reading_json"] else {}
-            except Exception:
-                reading = {}
+    while not _STOP_REQUESTED:
+        if args.max_ticks > 0 and tick >= args.max_ticks:
+            break
+        if args.duration > 0 and (time.monotonic() - start_time) >= args.duration:
+            break
 
-            # Base values from last reading
-            temp      = reading.get("temp", 3.0)
-            ph        = reading.get("ph", 8.0)
-            salinity  = reading.get("salinity", 34.5)
-            oxygen    = reading.get("oxygen", 5.0)
-            turbidity = reading.get("turbidity", 0.5)
+        for idx in range(args.devices):
+            if _STOP_REQUESTED:
+                break
+            if args.scenario == "sensor_disconnection" and tick in (1, 2):
+                continue
 
-            # Inject anomaly?
-            is_anomaly = random.random() < ANOMALY_CHANCE
+            dev_id = args.device_id if args.devices == 1 else f"{args.device_id}_{idx ***REMOVED*** 1:03d}"
+            lat, lng = locations[idx % len(locations)]
+            now_dt = datetime.datetime.now(datetime.timezone.utc)
+            if args.scenario == "delayed_telemetry":
+                now_dt = now_dt - datetime.timedelta(seconds=60)
 
-            if is_anomaly:
-                # Chemical spill signature
-                new_ph        = round(random.uniform(6.0, 7.0), 2)
-                new_oxygen    = round(random.uniform(1.0, 3.0), 2)
-                new_turbidity = round(random.uniform(6.0, 15.0), 2)
-                new_temp      = drift(temp, 0.1, 2.0, 4.5)
-                new_salinity  = drift(salinity, 0.05, 34.0, 35.0)
-                label = "🚨 ANOMALY"
+            if args.scenario == "duplicate_transmission" and tick == 1 and prev_payload is not None:
+                payload = dict(prev_payload)
             else:
-                new_temp      = drift(temp, 0.15, 2.0, 4.5)
-                new_ph        = drift(ph, 0.03, 7.8, 8.1)
-                new_salinity  = drift(salinity, 0.05, 34.0, 35.0)
-                new_oxygen    = drift(oxygen, 0.1, 4.0, 6.0)
-                new_turbidity = drift(turbidity, 0.05, 0.1, 1.0)
-                label = "  normal"
+                reading = generate_reading(rng, args.scenario, tick, idx, measurements)
+                payload = {
+                    "readingId": f"sim-{args.scenario}-{args.seed}-{dev_id}-t{tick}",
+                    "sensorId": args.device_id if args.devices == 1 else dev_id,
+                    "sensorName": f"Virtual Station {dev_id}",
+                    "timestamp": now_dt.isoformat().replace("***REMOVED***00:00", "Z"),
+                    "lat": lat,
+                    "lng": lng,
+                    **reading,
+                }
+                if tick == 0:
+                    prev_payload = payload
 
-            new_reading = {
-                "temp": new_temp, "ph": new_ph,
-                "salinity": new_salinity, "oxygen": new_oxygen,
-                "turbidity": new_turbidity
-            }
-
-            # ── Route through EventBus pipeline (primary) ──────────────────
-            payload = {
-                "sensorId":    s["id"],
-                "sensorName":  s["name"],
-                "temperature": new_temp,
-                "ph":          new_ph,
-                "salinity":    new_salinity,
-                "oxygen":      new_oxygen,
-                "turbidity":   new_turbidity,
-            }
-
-            sent = post_to_pipeline(payload)
-
-            if sent:
-                pipeline_ok_count ***REMOVED***= 1
-                mode_tag = "→ pipeline"
+            sent ***REMOVED***= 1
+            if args.dry_run:
+                print(json.dumps({"tick": tick, "deviceId": dev_id, "payload": payload}))
+                ok ***REMOVED***= 1
             else:
-                # Fallback: direct DB write
-                write_direct_db(s["id"], new_reading, now)
-                pipeline_fail_count ***REMOVED***= 1
-                mode_tag = "→ db-direct"
-
-            if is_anomaly:
-                print(f"  [T={tick:04d}] {label} | {s['name'][:20]:20s} | pH={new_ph:.2f} O2={new_oxygen:.2f} Turb={new_turbidity:.1f} | {mode_tag}")
+                status, resp = post_reading(args.ingest_url, payload, args.device_id, args.device_secret)
+                if status in (200, 202):
+                    ok ***REMOVED***= 1
+                else:
+                    print(f"[Sim] tick={tick} dev={dev_id} status={status} resp={resp}", file=sys.stderr)
 
         tick ***REMOVED***= 1
-        sys.stdout.flush()
+        if (args.max_ticks == 0 or tick < args.max_ticks) and not _STOP_REQUESTED:
+            time.sleep(min(args.interval, 1.0) if args.dry_run else args.interval)
 
-        # Print stats every 20 ticks
-        if tick % 20 == 0:
-            total = pipeline_ok_count ***REMOVED*** pipeline_fail_count
-            pct = (pipeline_ok_count / total * 100) if total > 0 else 0
-            print(f"\n  [STATS T={tick}] Pipeline: {pipeline_ok_count}/{total} ({pct:.0f}%) | Fallback: {pipeline_fail_count}\n")
+    print(json.dumps({"summary": True, "scenario": args.scenario, "devices": args.devices, "ticks": tick, "sent": sent, "accepted": ok}))
+    return 0
 
-        time.sleep(TICK_INTERVAL)
 
-    except KeyboardInterrupt:
-        print(f"\n\nSimulator stopped at tick {tick}.")
-        print(f"Pipeline: {pipeline_ok_count} ok, {pipeline_fail_count} fallback")
-        break
-    except Exception as e:
-        print(f"  Error at tick {tick}: {e}")
-        time.sleep(TICK_INTERVAL)
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -9,6 +9,7 @@ import { mlWorker } from "../mlWorker";
 import { recordMlInferenceLatency, recordPipelineLatency } from "../runtimeMetrics";
 import { sseManager } from "../sseManager";
 import { dbExecute, dbQueryOne } from "../../db/adapter";
+import { normalizeProvenance } from "../provenance";
 
 /**
  * Features the trained Isolation Forest requires. A reading missing any of
@@ -149,10 +150,37 @@ export class SensorConsumer {
   }
 
   private async persistReading(reading: SensorReadingEvent): Promise<boolean> {
+    const missing = missingMlFeatures(reading);
+    const prov = reading.provenance ?? normalizeProvenance({
+      sensorId: reading.sensorId,
+      source: reading.source,
+      deviceId: reading.deviceId,
+      readingId: reading.readingId,
+      observedAt: reading.timestamp,
+      qualityFlags: {
+        mlReady: missing.length === 0,
+        missingFeatures: missing,
+      },
+    });
+
     try {
       await dbExecute(
-        ***REMOVED***INSERT INTO sensor_readings (sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at, source, device_id, reading_id, payload_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)***REMOVED***,
+        ***REMOVED***INSERT INTO sensor_readings (
+           sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at,
+           source, device_id, reading_id, payload_hash,
+           source_origin, acquisition_mode, source_provider, dataset_id, dataset_version,
+           scenario_id, replay_session_id, observed_at, replayed_at, ingested_at,
+           lat, lng, depth_m, unit_system, quality_flags, schema_version,
+           ml_ready, missing_features
+         )
+         VALUES (
+           $1, $2, $3, $4, $5, $6, $7,
+           $8, $9, $10, $11,
+           $12, $13, $14, $15, $16,
+           $17, $18, $19, $20, $21,
+           $22, $23, $24, $25, $26, $27,
+           $28, $29
+         )***REMOVED***,
         [
           reading.sensorId,
           reading.ph ?? null,
@@ -161,10 +189,28 @@ export class SensorConsumer {
           reading.oxygen ?? null,
           reading.turbidity ?? null,
           reading.timestamp,
-          reading.source ?? null,
+          reading.source ?? prov.legacySource,
           reading.deviceId ?? null,
           reading.readingId ?? null,
           reading.payloadHash ?? null,
+          prov.sourceOrigin,
+          prov.acquisitionMode,
+          prov.sourceProvider,
+          prov.datasetId,
+          prov.datasetVersion,
+          prov.scenarioId,
+          prov.replaySessionId,
+          prov.observedAt,
+          prov.replayedAt,
+          prov.ingestedAt,
+          prov.lat,
+          prov.lng,
+          prov.depthM,
+          prov.unitSystem,
+          prov.qualityFlags,
+          prov.schemaVersion,
+          prov.qualityFlags.mlReady,
+          prov.qualityFlags.missingFeatures,
         ]
       );
 

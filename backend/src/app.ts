@@ -44,6 +44,7 @@ import alertsRoutes from "./routes/alerts";
 import demoRoutes from "./routes/demo";
 import systemRoutes from "./routes/system";
 import visionRoutes from "./routes/vision";
+import datasetsRoutes from "./routes/datasets";
 
 export function createApp() {
   // Fail fast if the process was pointed at test mode outside a real Jest run —
@@ -134,6 +135,7 @@ export function createApp() {
   app.use("/api/demo", demoRoutes);
   app.use("/api/system", systemRoutes);
   app.use("/api/vision", visionRoutes);
+  app.use("/api/datasets", datasetsRoutes);
 
   // ─── Health checks ────────────────────────────────────────────────────────
   // Two different questions, deliberately separate:

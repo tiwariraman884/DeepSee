@@ -38,7 +38,7 @@ import {
 import { mlWorker } from "../lib/mlWorker";
 import { sseManager } from "../lib/sseManager";
 import { eventBus } from "../lib/eventBus";
-import { getDb } from "../db";
+import { dbExecute, dbQuery, dbQueryOne } from "../db/adapter";
 
 const SENSOR_ID = "sensor_001";
 const SENSOR_NAME = "Temp Station Alpha";
@@ -59,8 +59,6 @@ app.use(cookieParser());
 app.use("/api/sensors", sensorsRoutes);
 app.use("/api/reports", reportsRoutes);
 
-const db = () => getDb();
-
 beforeAll(async () => {
   initSensorPipeline();
   try {
@@ -78,10 +76,10 @@ afterAll(async () => {
   await new Promise((r) => setTimeout(r, 500));
 });
 
-async function waitFor<T>(label: string, fn: () => T | null, timeoutMs: number): Promise<T> {
+async function waitFor<T>(label: string, fn: () => Promise<T | null> | T | null, timeoutMs: number): Promise<T> {
   const deadline = Date.now() ***REMOVED*** timeoutMs;
   while (Date.now() < deadline) {
-    const value = fn();
+    const value = await fn();
     if (value) return value;
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -94,12 +92,12 @@ describe("end-to-end incident workflow", () => {
     expect(mlWorker.isReady()).toBe(true);
 
     // Clean, deterministic starting state (test DB is isolated per worker).
-    db().prepare("DELETE FROM incident_reports").run();
-    db().prepare("DELETE FROM inspection_evidence").run();
-    db().prepare("DELETE FROM drone_inspections").run();
-    db().prepare("DELETE FROM alerts").run();
-    db().prepare("DELETE FROM sensor_readings").run();
-    db().prepare("UPDATE drones SET status = 'idle', battery = 100").run();
+    await dbExecute("DELETE FROM incident_reports");
+    await dbExecute("DELETE FROM inspection_evidence");
+    await dbExecute("DELETE FROM drone_inspections");
+    await dbExecute("DELETE FROM alerts");
+    await dbExecute("DELETE FROM sensor_readings");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = 100");
     eventBus.clear();
     resetSensorPipelineForTests();
     resetActiveInspectionGuard();
@@ -130,9 +128,10 @@ describe("end-to-end incident workflow", () => {
     const persisted = await waitFor(
       "sensor reading persisted",
       () =>
-        db().prepare(
-          "SELECT ph, temp, oxygen, turbidity, source, recorded_at FROM sensor_readings WHERE sensor_id = ? ORDER BY id DESC LIMIT 1"
-        ).get(SENSOR_ID) as any,
+        dbQueryOne<any>(
+          "SELECT ph, temp, oxygen, turbidity, source, recorded_at FROM sensor_readings WHERE sensor_id = $1 ORDER BY id DESC LIMIT 1",
+          [SENSOR_ID]
+        ),
       10_000
     );
     expect(persisted.ph).toBeCloseTo(reading.ph, 3);
@@ -144,9 +143,10 @@ describe("end-to-end incident workflow", () => {
     const inspection = await waitFor(
       "drone dispatch (inspection row)",
       () =>
-        db().prepare(
-          "SELECT * FROM drone_inspections WHERE sensor_id = ? ORDER BY started_at DESC LIMIT 1"
-        ).get(SENSOR_ID) as any,
+        dbQueryOne<any>(
+          "SELECT * FROM drone_inspections WHERE sensor_id = $1 ORDER BY started_at DESC LIMIT 1",
+          [SENSOR_ID]
+        ),
       20_000
     );
     expect(inspection.phase).toBe("en_route");
@@ -154,7 +154,7 @@ describe("end-to-end incident workflow", () => {
 
     // The alert is linked by id, and the link is genuine (not name-matched).
     expect(inspection.alert_id).toBeTruthy();
-    const alert = db().prepare("SELECT * FROM alerts WHERE id = ?").get(inspection.alert_id) as any;
+    const alert = await dbQueryOne<any>("SELECT * FROM alerts WHERE id = $1", [inspection.alert_id]);
     expect(alert).toBeTruthy();
     expect(alert.type).toBe("critical");
     expect(alert.location).toBe(SENSOR_NAME);
@@ -164,9 +164,7 @@ describe("end-to-end incident workflow", () => {
     // Drone selection is explainable and the chosen unit was eligible.
     expect(inspection.drone_name).toBeTruthy();
     expect(inspection.selection_reason).toContain("nearest eligible drone");
-    const drone = db()
-      .prepare("SELECT status, battery FROM drones WHERE id = ?")
-      .get(inspection.drone_id) as any;
+    const drone = await dbQueryOne<any>("SELECT status, battery FROM drones WHERE id = $1", [inspection.drone_id]);
     expect(drone).toBeTruthy();
     expect(drone.battery).toBeGreaterThanOrEqual(35);
     expect(drone.status).toBe("active");
@@ -174,31 +172,30 @@ describe("end-to-end incident workflow", () => {
     // ── 6. Simulated inspection (real timers) ───────────────────────────────
     const inspecting = await waitFor(
       "inspection phase = inspecting",
-      () =>
-        (db().prepare("SELECT phase FROM drone_inspections WHERE id = ?").get(inspection.id) as any)
-          ?.phase === "inspecting"
-          ? true
-          : null,
+      async () => {
+        const row = await dbQueryOne<any>("SELECT phase FROM drone_inspections WHERE id = $1", [inspection.id]);
+        return row?.phase === "inspecting" ? true : null;
+      },
       45_000
     );
     expect(inspecting).toBe(true);
 
     const completed = await waitFor(
       "inspection phase = complete",
-      () =>
-        (db().prepare("SELECT * FROM drone_inspections WHERE id = ?").get(inspection.id) as any)
-          ?.phase === "complete"
-          ? (db().prepare("SELECT * FROM drone_inspections WHERE id = ?").get(inspection.id) as any)
-          : null,
+      async () => {
+        const row = await dbQueryOne<any>("SELECT * FROM drone_inspections WHERE id = $1", [inspection.id]);
+        return row?.phase === "complete" ? row : null;
+      },
       90_000
     );
     expect(completed.completed_at).toBeTruthy();
     expect(["low", "medium", "high", "critical"]).toContain(completed.severity);
 
     // Evidence was recorded and is explicitly marked as SIMULATED.
-    const evidence = db()
-      .prepare("SELECT kind, label, confidence, source_type FROM inspection_evidence WHERE inspection_id = ?")
-      .all(inspection.id) as any[];
+    const evidence = await dbQuery<any>(
+      "SELECT kind, label, confidence, source_type FROM inspection_evidence WHERE inspection_id = $1",
+      [inspection.id]
+    );
     expect(evidence.length).toBeGreaterThan(0);
     for (const ev of evidence) {
       expect(ev.source_type).toBe("SIMULATED");
@@ -219,10 +216,11 @@ describe("end-to-end incident workflow", () => {
     expect(report.disclaimer ?? report.inspection?.disclaimer ?? "").toBeDefined();
 
     // Persisted once and only once (UNIQUE(inspection_id)).
-    const rows = db()
-      .prepare("SELECT COUNT(*) c FROM incident_reports WHERE inspection_id = ?")
-      .get(inspection.id) as any;
-    expect(rows.c).toBe(1);
+    const rows = await dbQueryOne<any>(
+      "SELECT COUNT(*)::int AS c FROM incident_reports WHERE inspection_id = $1",
+      [inspection.id]
+    );
+    expect(Number(rows.c)).toBe(1);
 
     // ── 8. Guard release — the fleet is available again ─────────────────────
     expect(getDroneDispatcher()?.isInspectionActive()).toBe(false);

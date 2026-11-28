@@ -24,7 +24,7 @@ import { resetDeviceRegistryForTests } from "../lib/deviceRegistry";
 import { eventBus } from "../lib/eventBus";
 import { mlWorker } from "../lib/mlWorker";
 import { sseManager } from "../lib/sseManager";
-import { getDb } from "../db";
+import { dbExecute, dbQueryOne } from "../db/adapter";
 
 const DEVICE = { id: "esp32_001", key: "test-device-secret" };
 
@@ -36,7 +36,6 @@ app.use("/api/system", systemRoutes);
 
 beforeAll(async () => {
   initSensorPipeline();
-  getDb(); // ensure migration (esp32_001 registration) has run
   try { await mlWorker.ensureStarted(); } catch { /* full-vector test needs ML */ }
 }, 60000);
 
@@ -46,37 +45,17 @@ afterAll(async () => {
   mlWorker.stop();
   eventBus.clear();
   try {
-    getDb().prepare("UPDATE drones SET status = 'idle'").run();
-    getDb().prepare("UPDATE sensors SET online = 0 WHERE id = 'esp32_001'").run();
-  } catch { /* best-effort */
-  }
+    await dbExecute("UPDATE drones SET status = 'idle'");
+    await dbExecute("UPDATE sensors SET online = FALSE WHERE id = 'esp32_001'");
+  } catch { /* best-effort */ }
   await new Promise((r) => setTimeout(r, 500));
 });
 
-/** Test-only write helper: the shared file DB can be momentarily write-locked
- * by a concurrently running dev server or straggler callbacks (separate DB
- * connection). Retry briefly instead of flaking. Production code untouched. */
-function dbWrite<T>(fn: () => T, attempts = 10): T {
-  let last: any = null;
-  for (let i = 0; i < attempts; i***REMOVED******REMOVED***) {
-    try {
-      return fn();
-    } catch (e: any) {
-      last = e;
-      if (!/locked|busy/i.test(e?.message ?? "")) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    }
-  }
-  throw last;
-}
-
 beforeEach(async () => {
-  // Quiesce first (see demo.test.ts): drain previous-suite ML stragglers
-  // before resetting, so no late anomaly re-arms state mid-test.
   await new Promise((r) => setTimeout(r, 1000));
   resetSensorPipelineForTests();
   eventBus.clear();
-  dbWrite(() => getDb().prepare("UPDATE drones SET status = 'idle', battery = MAX(battery, 90)").run());
+  await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
 });
 
 afterEach(() => {
@@ -89,7 +68,7 @@ function deviceHeaders(key: string = DEVICE.key, id: string = DEVICE.id) {
 }
 
 async function waitFor(
-  fn: () => any,
+  fn: () => Promise<any> | any,
   timeoutMs = 5000,
   intervalMs = 200
 ): Promise<any> {
@@ -97,7 +76,7 @@ async function waitFor(
   let last: any = null;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, intervalMs));
-    last = fn();
+    last = await fn();
     if (last) return last;
   }
   return last;
@@ -131,8 +110,7 @@ describe("device authentication", () => {
 
 describe("hardware ingest (temperature-only DS18B20)", () => {
   it("accepts telemetry (202), persists source=hardware, and does NOT run ML", async () => {
-    const db = getDb();
-    const inspBefore = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const inspBefore = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
 
     const res = await request(app)
       .post("/api/sensors/ingest")
@@ -149,9 +127,10 @@ describe("hardware ingest (temperature-only DS18B20)", () => {
     // Persisted with provenance…
     const row = await waitFor(
       () =>
-        db.prepare(
-          "SELECT temp, source, device_id FROM sensor_readings WHERE sensor_id = ? ORDER BY recorded_at DESC LIMIT 1"
-        ).get(DEVICE.id) as any,
+        dbQueryOne<any>(
+          "SELECT temp, source, device_id FROM sensor_readings WHERE sensor_id = $1 ORDER BY recorded_at DESC LIMIT 1",
+          [DEVICE.id]
+        ),
       5000
     );
     expect(row).toBeTruthy();
@@ -160,21 +139,20 @@ describe("hardware ingest (temperature-only DS18B20)", () => {
     expect(row.device_id).toBe(DEVICE.id);
 
     // …heartbeat marks the sensor online…
-    const sensor = db.prepare("SELECT online FROM sensors WHERE id = ?").get(DEVICE.id) as any;
-    expect(sensor.online).toBe(1);
+    const sensor = await dbQueryOne<any>("SELECT online FROM sensors WHERE id = $1", [DEVICE.id]);
+    expect(Boolean(sensor.online)).toBe(true);
 
     // …but the incomplete vector never reaches the anomaly model:
     // no inspection may appear for this device.
     await new Promise((r) => setTimeout(r, 1500));
-    const inspAfter = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const inspAfter = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
     expect(inspAfter).toBe(inspBefore);
   }, 20000);
 });
 
 describe("hardware ingest (full 5-feature vector)", () => {
   it("runs the real ML → anomaly → dispatch pipeline", async () => {
-    const db = getDb();
-    const before = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const before = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
 
     const res = await request(app)
       .post("/api/sensors/ingest")
@@ -187,12 +165,13 @@ describe("hardware ingest (full 5-feature vector)", () => {
     expect(res.status).toBe(202);
     expect(res.body.mlReady).toBe(true);
 
-    const latest = await waitFor(() => {
-      const after = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const latest = await waitFor(async () => {
+      const after = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
       if (after <= before) return null;
-      return db.prepare(
-        "SELECT * FROM drone_inspections WHERE sensor_id = ? ORDER BY started_at DESC LIMIT 1"
-      ).get(DEVICE.id) as any;
+      return dbQueryOne<any>(
+        "SELECT * FROM drone_inspections WHERE sensor_id = $1 ORDER BY started_at DESC LIMIT 1",
+        [DEVICE.id]
+      );
     }, 15000);
     expect(latest).toBeTruthy();
     expect(latest.phase).toBe("en_route");
@@ -201,8 +180,7 @@ describe("hardware ingest (full 5-feature vector)", () => {
 
 describe("hardware ingest (partial vector)", () => {
   it("B. omits one field → 202, mlReady=false, no inspection", async () => {
-    const db = getDb();
-    const before = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const before = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
 
     const res = await request(app)
       .post("/api/sensors/ingest")
@@ -210,14 +188,13 @@ describe("hardware ingest (partial vector)", () => {
       .send({
         sensorId: DEVICE.id,
         temperature: 27.1, ph: 8.02, salinity: 34.6, oxygen: 5.1,
-        // turbidity omitted — real partial vector
       });
     expect(res.status).toBe(202);
     expect(res.body.mlReady).toBe(false);
     expect(res.body.missingFeatures).toEqual(["turbidity"]);
 
     await new Promise((r) => setTimeout(r, 1500));
-    const after = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const after = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
     expect(after).toBe(before);
   }, 20000);
 });
@@ -228,10 +205,10 @@ describe("hardware ingest validation (Zod ranges)", () => {
     ["D. invalid salinity", { temperature: 27.1, ph: 8.02, salinity: 60, oxygen: 5.1, turbidity: 0.8 }],
     ["E. invalid oxygen", { temperature: 27.1, ph: 8.02, salinity: 34.6, oxygen: -1, turbidity: 0.8 }],
   ])("%s → 400 with no database write", async (_label, values) => {
-    const db = getDb();
-    const before = (db.prepare(
-      "SELECT COUNT(*) c FROM sensor_readings WHERE sensor_id = ?"
-    ).get(DEVICE.id) as any).c;
+    const before = Number((await dbQueryOne<any>(
+      "SELECT COUNT(*) AS c FROM sensor_readings WHERE sensor_id = $1",
+      [DEVICE.id]
+    ))?.c ?? 0);
 
     const res = await request(app)
       .post("/api/sensors/ingest")
@@ -239,17 +216,17 @@ describe("hardware ingest validation (Zod ranges)", () => {
       .send({ sensorId: DEVICE.id, ...values });
     expect(res.status).toBe(400);
 
-    const after = (db.prepare(
-      "SELECT COUNT(*) c FROM sensor_readings WHERE sensor_id = ?"
-    ).get(DEVICE.id) as any).c;
+    const after = Number((await dbQueryOne<any>(
+      "SELECT COUNT(*) AS c FROM sensor_readings WHERE sensor_id = $1",
+      [DEVICE.id]
+    ))?.c ?? 0);
     expect(after).toBe(before);
   });
 });
 
 describe("hardware normal vector", () => {
   it("G. known normal vector → mlReady=true, no anomaly inspection", async () => {
-    const db = getDb();
-    const before = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const before = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
 
     const res = await request(app)
       .post("/api/sensors/ingest")
@@ -263,14 +240,13 @@ describe("hardware normal vector", () => {
     expect(res.body.missingFeatures).toEqual([]);
 
     await new Promise((r) => setTimeout(r, 2000));
-    const after = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const after = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
     expect(after).toBe(before);
   }, 25000);
 });
 
 describe("firmware test mode", () => {
   it("marks bench vectors as hardware_test, never real hardware", async () => {
-    const db = getDb();
     const res = await request(app)
       .post("/api/sensors/ingest")
       .set({ ...deviceHeaders(), "X-Device-Mode": "test" })
@@ -280,9 +256,10 @@ describe("firmware test mode", () => {
 
     const row = await waitFor(
       () =>
-        db.prepare(
-          "SELECT source FROM sensor_readings WHERE sensor_id = ? AND source = 'hardware_test' ORDER BY recorded_at DESC LIMIT 1"
-        ).get(DEVICE.id) as any,
+        dbQueryOne<any>(
+          "SELECT source FROM sensor_readings WHERE sensor_id = $1 AND source = 'hardware_test' ORDER BY recorded_at DESC LIMIT 1",
+          [DEVICE.id]
+        ),
       5000
     );
     expect(row?.source).toBe("hardware_test");
