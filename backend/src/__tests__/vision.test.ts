@@ -330,7 +330,7 @@ describe("I/J. evidence frame linkage and provenance", () => {
     const detection = await pipe.processNext();
     expect(detection).toBeTruthy();
 
-    const evidenceId = persistVisionEvidence({
+    const evidenceId = await persistVisionEvidence({
       inspectionId: "insp-vision-test",
       droneId: "drone-test",
       detection: detection!,
@@ -361,7 +361,7 @@ describe("K. simulated path preserved", () => {
     expect(pipe.submitFrame(frame)).toBe("queued");
     const detection = await pipe.processNext();
     expect(detection).toBeTruthy();
-    const evidenceId = persistVisionEvidence({
+    const evidenceId = await persistVisionEvidence({
       inspectionId: "insp-vision-test",
       droneId: "drone-test",
       detection: detection!,
@@ -448,7 +448,7 @@ describe("N. RTSP configuration validation", () => {
 
 describe("O. incident report vision fields", () => {
   const O_INSP = "insp-vision-test-o";
-  it("exposes frame counts and representative frame from persisted rows", () => {
+  it("exposes frame counts and representative frame from persisted rows", async () => {
     const db = getDb();
     const now = new Date().toISOString();
     db.prepare(
@@ -474,7 +474,7 @@ describe("O. incident report vision fields", () => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
     ).run("ev-o-1", O_INSP, "marine_species", "Test Species", 90, "d", now, "frm-o-1", VisionSourceType.FIXTURE_VIDEO);
 
-    const { report } = getOrCreateIncidentReport(O_INSP, null);
+    const { report } = await getOrCreateIncidentReport(O_INSP, null);
     expect(report.vision.framesCaptured).toBe(3);
     expect(report.vision.framesProcessed).toBe(2);
     expect(report.vision.framesDropped).toBe(1);
@@ -639,7 +639,7 @@ describe("6E. USB → pipeline → inference → evidence", () => {
     expect(pipe.submitFrame(frame)).toBe("queued");
     const detection = await pipe.processNext();
     expect(detection).toBeTruthy();
-    const evidenceId = persistVisionEvidence({
+    const evidenceId = await persistVisionEvidence({
       inspectionId: "insp-vision-test",
       droneId: "drone-test",
       detection: detection!,

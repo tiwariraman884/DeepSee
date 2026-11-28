@@ -20,7 +20,7 @@
 import fs from "fs";
 import path from "path";
 import { speciesWorker } from "./speciesWorker";
-import { getDb } from "../db";
+import { dbQueryOne } from "../db/adapter";
 import { normaliseConfidence } from "./confidence";
 
 let _labelMap: any = null;
@@ -114,10 +114,10 @@ export async function analyseFrame(imageB64?: string, frameFile?: string): Promi
   let conservation: string | undefined;
   if (speciesIds.length > 0) {
     try {
-      const db = getDb();
-      const row = db
-        .prepare("SELECT conservation, threat_level FROM species WHERE id = ?")
-        .get(speciesIds[0]) as any;
+      const row = await dbQueryOne<any>(
+        "SELECT conservation, threat_level FROM species WHERE id = $1",
+        [speciesIds[0]]
+      );
       if (row) conservation = row.threat_level ?? row.conservation;
     } catch { /* enrichment is best-effort */ }
   }

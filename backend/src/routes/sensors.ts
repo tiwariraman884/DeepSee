@@ -9,59 +9,73 @@
  */
 import { Router } from "express";
 import crypto from "crypto";
-import { getDb } from "../db";
+import {
+  dbQuery,
+  dbQueryOne,
+  withDbTransaction,
+  isPostgresEnabled,
+  parseJsonField,
+  toBool,
+} from "../db/adapter";
+import { enqueueOutboxEvent } from "../db/outbox";
 import { eventBus, TOPICS, SensorReadingEvent } from "../lib/eventBus";
 import { mlWorker } from "../lib/mlWorker";
 import { sseManager } from "../lib/sseManager";
 import { requireAuth } from "../lib/authMiddleware";
-import { deviceAuth } from "../lib/deviceAuth";
+import { deviceAuth, DeviceIdentity } from "../lib/deviceAuth";
 import { validate } from "../lib/validate";
 import { sensorPredictSchema, sensorIngestSchema, deviceDiagnosticsSchema } from "../lib/validation";
 import { recordMlInferenceLatency } from "../lib/runtimeMetrics";
 import { recordDeviceDiagnostics } from "../lib/deviceRegistry";
 import { missingMlFeatures } from "../lib/pipeline/sensorConsumer";
-import { isSensorPipelineActive } from "../lib/sensorPipeline";
+import { isSensorPipelineActive, kickOutboxWorker } from "../lib/sensorPipeline";
 import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
 // ─── GET /api/sensors — All sensors from database ────────────────────────────
-router.get("/", requireAuth, (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   const status = req.query.status as string;
   const limit = Math.min(Number(req.query.limit) || 200, 1000);
 
   let query = ***REMOVED***SELECT * FROM sensors WHERE 1=1***REMOVED***;
   const params: any[] = [];
+  let idx = 1;
 
   if (status && status !== "all") {
-    query ***REMOVED***= ***REMOVED*** AND status = ?***REMOVED***;
+    query ***REMOVED***= ***REMOVED*** AND status = $${idx***REMOVED******REMOVED***}***REMOVED***;
     params.push(status);
   }
 
-  query ***REMOVED***= ***REMOVED*** ORDER BY updated_at DESC LIMIT ?***REMOVED***;
+  query ***REMOVED***= ***REMOVED*** ORDER BY updated_at DESC LIMIT $${idx***REMOVED******REMOVED***}***REMOVED***;
   params.push(limit);
 
   try {
-    const db = getDb();
-    const rows = db.prepare(query).all(...params) as any[];
-    // Provenance: latest persisted reading per sensor (one query, no N***REMOVED***1).
-    // Sensors with no sourced readings omit these fields rather than guessing.
+    const rows = await dbQuery<any>(query, params);
     let provenance = new Map<string, any>();
     try {
-      const prov = db.prepare(
-        ***REMOVED***SELECT sensor_id, source, device_id, MAX(recorded_at) AS last_at
-         FROM sensor_readings GROUP BY sensor_id***REMOVED***
-      ).all() as any[];
+      const prov = await dbQuery<any>(
+        ***REMOVED***SELECT DISTINCT ON (sensor_id) sensor_id, source, device_id, recorded_at AS last_at
+         FROM sensor_readings ORDER BY sensor_id, recorded_at DESC***REMOVED***
+      );
       provenance = new Map(prov.map((p) => [p.sensor_id, p]));
-    } catch { /* readings table unavailable — omit provenance */ }
+    } catch {
+      try {
+        const prov = await dbQuery<any>(
+          ***REMOVED***SELECT sensor_id, source, device_id, MAX(recorded_at) AS last_at
+           FROM sensor_readings GROUP BY sensor_id***REMOVED***
+        );
+        provenance = new Map(prov.map((p) => [p.sensor_id, p]));
+      } catch { /* readings table unavailable */ }
+    }
     const mapped = rows.map(r => {
       const p = provenance.get(r.id);
       return {
         id: r.id, name: r.name, type: r.type, status: r.status,
         coordinates: { lat: r.lat, lng: r.lng },
-        online: r.online === 1,
+        online: toBool(r.online),
         updatedAt: r.updated_at,
-        lastReading: r.last_reading_json ? JSON.parse(r.last_reading_json) : {},
+        lastReading: parseJsonField(r.last_reading_json, {}),
         ...(p?.source ? { source: p.source } : {}),
         ...(p?.device_id ? { deviceId: p.device_id } : {}),
         ...(p?.last_at ? { lastReadingAt: p.last_at } : {}),
@@ -92,16 +106,17 @@ router.get("/live", (req, res) => {
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
 
-  const sendSensors = () => {
+  const sendSensors = async () => {
     try {
-      const db = getDb();
-      const rows = db.prepare(***REMOVED***SELECT * FROM sensors WHERE online=1 ORDER BY updated_at DESC LIMIT 100***REMOVED***).all() as any[];
+      const rows = await dbQuery<any>(
+        ***REMOVED***SELECT * FROM sensors WHERE online = TRUE ORDER BY updated_at DESC LIMIT 100***REMOVED***
+      );
       const mapped = rows.map(r => ({
         id: r.id, name: r.name, type: r.type, status: r.status,
         coordinates: { lat: r.lat, lng: r.lng },
-        online: r.online === 1,
+        online: toBool(r.online),
         updatedAt: r.updated_at,
-        lastReading: r.last_reading_json ? JSON.parse(r.last_reading_json) : {}
+        lastReading: parseJsonField(r.last_reading_json, {})
       }));
       res.write(***REMOVED***data: ${JSON.stringify(mapped)}\n\n***REMOVED***);
     } catch (err) {
@@ -109,21 +124,21 @@ router.get("/live", (req, res) => {
     }
   };
 
-  sendSensors();
-  const interval = setInterval(sendSensors, 5000);
+  void sendSensors();
+  const interval = setInterval(() => { void sendSensors(); }, 5000);
   req.on("close", () => clearInterval(interval));
 });
 
 // ─── GET /api/sensors/readings/:id — Time-series data for a sensor ────────────
-router.get("/readings/:id", requireAuth, (req, res) => {
+router.get("/readings/:id", requireAuth, async (req, res) => {
   const { id } = req.params;
   const limit = Math.min(Number(req.query.limit) || 100, 1000);
 
   try {
-    const db = getDb();
-    const rows = db.prepare(
-      ***REMOVED***SELECT * FROM sensor_readings WHERE sensor_id = ? ORDER BY recorded_at DESC LIMIT ?***REMOVED***
-    ).all(id, limit) as any[];
+    const rows = await dbQuery<any>(
+      ***REMOVED***SELECT * FROM sensor_readings WHERE sensor_id = $1 ORDER BY recorded_at DESC LIMIT $2***REMOVED***,
+      [id, limit]
+    );
 
     return res.json({ sensorId: id, readings: rows.reverse(), total: rows.length });
   } catch (err: any) {
@@ -136,11 +151,14 @@ router.get("/readings/:id", requireAuth, (req, res) => {
 // (source "manual"); hardware devices via deviceAuth (source "hardware").
 // Both reach the same handler below — no second ingestion path exists.
 function ingestAuth(req: any, res: any, next: any): void {
-  if (req.headers["x-device-id"]) return deviceAuth(req, res, next);
-  return requireAuth(req, res, next);
+  if (req.headers["x-device-id"]) {
+    void deviceAuth(req, res, next);
+    return;
+  }
+  requireAuth(req, res, next);
 }
 
-router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
+router.post("/ingest", ingestAuth, validate(sensorIngestSchema), async (req, res) => {
   const { sensorId, sensorName, readingId: bodyReadingId, ...readings } = req.body;
   const headerReadingId = String(req.headers["x-idempotency-key"] ?? "").trim() || undefined;
   if (bodyReadingId && headerReadingId && bodyReadingId !== headerReadingId) {
@@ -150,11 +168,8 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     });
   }
   const readingId = bodyReadingId ?? headerReadingId;
-  const device = (req as any).device as { deviceId: string; sensorId: string } | undefined;
+  const device = (req as any).device as DeviceIdentity | undefined;
 
-  // A device credential authorises exactly one sensor. Without this check an
-  // authenticated ESP32 could report telemetry for ANY station id in the body,
-  // attributing fabricated readings to another (possibly higher-trust) sensor.
   if (device && sensorId !== device.sensorId) {
     return res.status(403).json({
       error: "Device not authorised for this sensor",
@@ -163,24 +178,12 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     });
   }
 
-  // Firmware bench mode declares itself via header and is stored as
-  // hardware_test — traceable, never masquerading as real hardware.
   const testMode =
     !!device && String(req.headers["x-device-mode"] ?? "").toLowerCase() === "test";
   const source = device ? (testMode ? "hardware_test" : "hardware") : "manual";
   const deviceId = device?.deviceId;
-
-  // ML-readiness is determined synchronously from payload completeness —
-  // incomplete vectors are persisted as telemetry but never enter the model.
   const missing = missingMlFeatures(readings);
 
-  // Refuse to acknowledge data we cannot process.
-  //
-  // initSensorPipeline() runs only in src/server.ts. On an entrypoint that never
-  // calls it (the Vercel ***REMOVED***backend***REMOVED*** service uses src/app.ts), this publish would
-  // reach zero subscribers and the reading would be dropped — while the 202
-  // "queued" below told the device it had been accepted. Fail closed so firmware
-  // retries (HTTP 5xx is classified retryable) instead of losing telemetry.
   if (!isSensorPipelineActive()) {
     return res.status(503).json({
       error: "Sensor pipeline unavailable",
@@ -190,7 +193,6 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     });
   }
 
-  // Canonical hash of the telemetry values for idempotency conflict detection
   const payloadHash = crypto
     .createHash("sha256")
     .update(
@@ -232,51 +234,123 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     ...(readingId ? { readingId, payloadHash } : {}),
   };
 
-  // Durable idempotency check & atomic reservation (CIRM-06)
-  if (readingId) {
-    const scopeId = deviceId ?? sensorId;
-    const db = getDb();
-    try {
-      db.prepare(
-        ***REMOVED***INSERT INTO ingestion_records
-           (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, payload_json, response_json)
-         VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)***REMOVED***
-      ).run(
-        scopeId,
-        readingId,
-        sensorId,
-        payloadHash,
-        missing.length === 0 ? 1 : 0,
-        source,
-        JSON.stringify(event),
-        JSON.stringify(responseBody)
-      );
-    } catch (err: any) {
-      if (/UNIQUE|PRIMARY KEY|CONSTRAINT/i.test(err?.message ?? "")) {
-        const existing = db
-          .prepare(
-            "SELECT payload_hash, response_json, status FROM ingestion_records WHERE scope_id = ? AND reading_id = ?"
-          )
-          .get(scopeId, readingId) as any;
+  const usePg = isPostgresEnabled();
 
-        if (existing && existing.payload_hash !== payloadHash) {
-          return res.status(409).json({
-            error: "Idempotency conflict: readingId already used with a different payload",
-            code: "IDEMPOTENCY_CONFLICT",
-            readingId,
-          });
+  // Atomic ingestion transaction:
+  // 1) Reserve deferred v2 nonce (if present)
+  // 2) Reserve ingestion_records (if readingId present)
+  // 3) Enqueue outbox_events (when PostgreSQL is enabled)
+  try {
+    const outcome = await withDbTransaction(async (tx) => {
+      if (device?.pendingNonce) {
+        const pn = device.pendingNonce;
+        await tx.execute("DELETE FROM device_nonces WHERE expires_at < $1", [pn.nowSec]);
+        try {
+          await tx.execute(
+            "INSERT INTO device_nonces (device_id, nonce, created_at, expires_at) VALUES ($1, $2, $3, $4)",
+            [pn.deviceId, pn.nonce, pn.nowSec, pn.expiresAt]
+          );
+        } catch (err: any) {
+          if (/UNIQUE|PRIMARY KEY|CONSTRAINT|23505|duplicate key/i.test(err?.message ?? "") || err?.code === "23505") {
+            return { kind: "replay" as const };
+          }
+          throw err;
         }
+      }
 
-        const cached = existing?.response_json ? JSON.parse(existing.response_json) : responseBody;
-        return res.status(200).json({
-          ...cached,
-          status: "duplicate",
-          idempotent: true,
-          persistedStatus: existing?.status ?? "queued",
+      if (readingId) {
+        const scopeId = deviceId ?? sensorId;
+        const inserted = await tx.queryOne<{ reading_id: string }>(
+          usePg
+            ? ***REMOVED***INSERT INTO ingestion_records
+                 (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, payload_json, response_json)
+               VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7::jsonb, $8::jsonb)
+               ON CONFLICT (scope_id, reading_id) DO NOTHING
+               RETURNING reading_id***REMOVED***
+            : ***REMOVED***INSERT OR IGNORE INTO ingestion_records
+                 (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, payload_json, response_json)
+               VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, $8)***REMOVED***,
+          [
+            scopeId,
+            readingId,
+            sensorId,
+            payloadHash,
+            missing.length === 0,
+            source,
+            JSON.stringify(event),
+            JSON.stringify(responseBody),
+          ]
+        );
+
+        let wasInserted = Boolean(inserted);
+        if (!usePg && !wasInserted) {
+          const check = await tx.queryOne<{ payload_hash: string; response_json: any; status: string }>(
+            "SELECT payload_hash, response_json, status FROM ingestion_records WHERE scope_id = $1 AND reading_id = $2",
+            [scopeId, readingId]
+          );
+          if (check && check.payload_hash !== payloadHash) {
+            return { kind: "conflict" as const };
+          }
+          // In SQLite INSERT OR IGNORE returns no row; check if we just inserted it by comparing timestamp or response
+          if (check && parseJsonField<any>(check.response_json, {}).timestamp === nowIso) {
+            wasInserted = true;
+          } else if (check) {
+            const cached = parseJsonField<any>(check.response_json, responseBody);
+            return {
+              kind: "duplicate" as const,
+              body: { ...cached, status: "duplicate", idempotent: true, persistedStatus: check.status ?? "queued" },
+            };
+          }
+        } else if (usePg && !wasInserted) {
+          const existing = await tx.queryOne<{ payload_hash: string; response_json: any; status: string }>(
+            "SELECT payload_hash, response_json, status FROM ingestion_records WHERE scope_id = $1 AND reading_id = $2",
+            [scopeId, readingId]
+          );
+          if (existing && existing.payload_hash !== payloadHash) {
+            return { kind: "conflict" as const };
+          }
+          const cached = parseJsonField<any>(existing?.response_json, responseBody);
+          return {
+            kind: "duplicate" as const,
+            body: { ...cached, status: "duplicate", idempotent: true, persistedStatus: existing?.status ?? "queued" },
+          };
+        }
+      }
+
+      if (usePg && tx.rawPgClient) {
+        const eventKey = readingId
+          ? ***REMOVED***ingest:${deviceId ?? sensorId}:${readingId}***REMOVED***
+          : ***REMOVED***ingest:${deviceId ?? sensorId}:${crypto.randomUUID()}***REMOVED***;
+        await enqueueOutboxEvent(tx.rawPgClient, {
+          eventKey,
+          topic: TOPICS.SENSOR_READING,
+          scopeId: deviceId ?? sensorId,
+          readingId,
+          payload: event,
         });
       }
-      return internalServerError(res, err, "Failed to record ingestion state");
+
+      return { kind: "accepted" as const };
+    });
+
+    if (outcome.kind === "replay") {
+      return res.status(403).json({
+        error: "Replay detected: nonce has already been used",
+        code: "REPLAY_DETECTED",
+      });
     }
+    if (outcome.kind === "conflict") {
+      return res.status(409).json({
+        error: "Idempotency conflict: readingId already used with a different payload",
+        code: "IDEMPOTENCY_CONFLICT",
+        readingId,
+      });
+    }
+    if (outcome.kind === "duplicate") {
+      return res.status(200).json(outcome.body);
+    }
+  } catch (err: any) {
+    return internalServerError(res, err, "Failed to record ingestion state");
   }
 
   if (device) {
@@ -287,7 +361,11 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     );
   }
 
-  eventBus.publish<SensorReadingEvent>(TOPICS.SENSOR_READING, event);
+  if (usePg) {
+    kickOutboxWorker();
+  } else {
+    eventBus.publish<SensorReadingEvent>(TOPICS.SENSOR_READING, event);
+  }
 
   return res.status(202).json(responseBody);
 });
@@ -324,10 +402,9 @@ router.post("/predict", requireAuth, validate(sensorPredictSchema), async (req, 
     // If anomaly detected → fire drone dispatch via EventBus
     if (result.isAnomaly) {
       try {
-        const db = getDb();
-        const sensor = db.prepare(
-          "SELECT id, name FROM sensors WHERE online = 1 ORDER BY RANDOM() LIMIT 1"
-        ).get() as any;
+        const sensor = await dbQueryOne<any>(
+          "SELECT id, name FROM sensors WHERE online = TRUE ORDER BY RANDOM() LIMIT 1"
+        );
 
         const sensorId = sensor?.id ?? "sensor-manual";
         const sensorName = sensor?.name ?? "Manual Detection — AI Center";

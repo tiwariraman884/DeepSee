@@ -11,7 +11,7 @@
  */
 import { eventBus, TOPICS } from "../eventBus";
 import { sseManager } from "../sseManager";
-import { getDb } from "../../db";
+import { dbExecute } from "../../db/adapter";
 import { analyseFrame, type AiDetection } from "../inspectionAI";
 import { normaliseConfidence } from "../confidence";
 import { analyzeFrameQuality } from "./quality";
@@ -308,16 +308,20 @@ export class VisionPipeline {
   }
 
   private persistFrameRow(frame: VisionFrame, status: VisionProcessingStatus): void {
-    try {
-      const db = getDb();
-      db.prepare(
-        ***REMOVED***INSERT OR REPLACE INTO vision_frames
-           (id, inspection_id, source_type, source_device_id, camera_id,
-            sequence_number, captured_at, width, height, mime_type,
-            quality_status, brightness, sharpness, processing_status,
-            inference_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
-      ).run(
+    void dbExecute(
+      ***REMOVED***INSERT INTO vision_frames
+         (id, inspection_id, source_type, source_device_id, camera_id,
+          sequence_number, captured_at, width, height, mime_type,
+          quality_status, brightness, sharpness, processing_status,
+          inference_ms, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+       ON CONFLICT (id) DO UPDATE SET
+         processing_status = EXCLUDED.processing_status,
+         quality_status = EXCLUDED.quality_status,
+         brightness = EXCLUDED.brightness,
+         sharpness = EXCLUDED.sharpness,
+         inference_ms = EXCLUDED.inference_ms***REMOVED***,
+      [
         frame.frameId,
         frame.inspectionId,
         frame.sourceType,
@@ -333,9 +337,9 @@ export class VisionPipeline {
         frame.quality?.sharpness ?? null,
         status,
         frame.inferenceMs,
-        new Date().toISOString()
-      );
-    } catch { /* telemetry persistence is best-effort */ }
+        new Date().toISOString(),
+      ]
+    ).catch(() => { /* telemetry persistence is best-effort */ });
   }
 }
 
@@ -349,28 +353,19 @@ export interface VisionEvidenceInput {
   frame: VisionFrame;
 }
 
-/**
- * Persist AI-detection evidence linked to its frame (shared by the
- * inspection simulator and covered directly by tests). Keeps the exact
- * legacy evidence columns/SSE shapes, adding only frame provenance.
- * Returns the evidence id, or null when persistence failed.
- */
-export function persistVisionEvidence(input: VisionEvidenceInput): string | null {
+export async function persistVisionEvidence(input: VisionEvidenceInput): Promise<string | null> {
   const { inspectionId, droneId, detection, frame } = input;
   const capturedAt = new Date().toISOString();
   const evidenceId = ***REMOVED***ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}***REMOVED***;
   try {
-    getDb().prepare(
+    await dbExecute(
       ***REMOVED***INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
-    ).run(
-      evidenceId, inspectionId, detection.kind, detection.label,
-      // Canonical fraction in the database. ***REMOVED***detection.confidence***REMOVED*** is already a
-      // fraction here (produced by inspectionAI), but normalising at the write
-      // boundary is what stops a future producer reintroducing the unit split
-      // that made AVG(confidence) read 950%.
-      normaliseConfidence(detection.confidence), detection.detail, capturedAt,
-      frame.frameId, frame.sourceType
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)***REMOVED***,
+      [
+        evidenceId, inspectionId, detection.kind, detection.label,
+        normaliseConfidence(detection.confidence), detection.detail, capturedAt,
+        frame.frameId, frame.sourceType,
+      ]
     );
   } catch {
     return null;

@@ -16,55 +16,78 @@ import "./lib/env";
 
 import { createApp } from "./app";
 import { mlServiceEnabled } from "./lib/mlService";
+import { initDatabase, closeDatabase, isPostgresEnabled, redactDbError } from "./db/adapter";
 
-// The Express app (middleware, routes, 404/error handlers, the
-// assertSafeProductionAuth() startup guard) lives in app.ts so this entrypoint
-// and the Vercel function entrypoint cannot drift apart. This file only adds
-// what a long-running server owns: listen() and the background pipeline
-// (ML workers, species classifier, sensor pipeline).
 const app = createApp();
 const PORT = process.env.PORT || 5000;
 
-// ─── Server startup — Wire up the full pipeline ───────────────────────────────
-app.listen(PORT, async () => {
-  console.log(***REMOVED***\nDeepSea Guardian Backend — http://localhost:${PORT}***REMOVED***);
-  console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-
-  // Step 1: Start ML Worker (loads model into RAM)
-  console.log("[Boot] Step 1/3 — Starting ML Inference Worker...");
-  const { mlWorker } = await import("./lib/mlWorker");
+async function startServer() {
+  // Run versioned database migrations before serving traffic
   try {
-    await mlWorker.start();
-    console.log("[Boot] ML Worker ready — model in RAM, ~1-5ms predictions");
-  } catch (err: any) {
-    console.warn("[Boot] ML Worker failed to start:", err.message);
-    console.warn("[Boot] Predictions will fall back to spawning Python per-request");
+    await initDatabase();
+    console.log(***REMOVED***[Boot] Database initialized (driver=${isPostgresEnabled() ? "postgres" : "sqlite"})***REMOVED***);
+  } catch (err) {
+    console.error("[Boot] Database initialization failed:", redactDbError(err));
+    process.exit(1);
   }
 
-  // Step 2: Warm the species classifier
-  console.log("[Boot] Step 2/3 — Preparing species classifier...");
-  if (mlServiceEnabled()) {
-    console.log("[Boot] Species classification delegated to the private ML service");
-  } else {
-    const { speciesWorker } = await import("./lib/speciesWorker");
+  const server = app.listen(PORT, async () => {
+    console.log(***REMOVED***\nDeepSea Guardian Backend — http://localhost:${PORT}***REMOVED***);
+    console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+    console.log("[Boot] Step 1/3 — Starting ML Inference Worker...");
+    const { mlWorker } = await import("./lib/mlWorker");
     try {
-      await speciesWorker.start();
+      await mlWorker.start();
+      console.log("[Boot] ML Worker ready — model in RAM, ~1-5ms predictions");
     } catch (err: any) {
-      console.warn("[Boot] Species classifier failed to start:", err.message);
-      console.warn("[Boot] /api/species/classify will fall back to one-shot Python");
+      console.warn("[Boot] ML Worker failed to start:", err.message);
+      console.warn("[Boot] Predictions will fall back to spawning Python per-request");
     }
-  }
 
-  // Step 3: Initialize Sensor Data Pipeline
-  console.log("[Boot] Step 3/3 — Initializing Sensor Data Pipeline...");
-  const { initSensorPipeline } = await import("./lib/sensorPipeline");
-  initSensorPipeline();
-  console.log("[Boot] Sensor pipeline active — Consumer → Dispatcher → Inspector");
+    console.log("[Boot] Step 2/3 — Preparing species classifier...");
+    if (mlServiceEnabled()) {
+      console.log("[Boot] Species classification delegated to the private ML service");
+    } else {
+      const { speciesWorker } = await import("./lib/speciesWorker");
+      try {
+        await speciesWorker.start();
+      } catch (err: any) {
+        console.warn("[Boot] Species classifier failed to start:", err.message);
+        console.warn("[Boot] /api/species/classify will fall back to one-shot Python");
+      }
+    }
 
-  console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-  console.log("SSE Stream:     GET  /api/sensors/stream");
-  console.log("ML Predict:     POST /api/sensors/predict");
-  console.log("Data Ingest:    POST /api/sensors/ingest");
-  console.log("Pipeline Stats: GET  /api/sensors/pipeline-stats");
-  console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
-});
+    console.log("[Boot] Step 3/3 — Initializing Sensor Data Pipeline...");
+    const { initSensorPipeline } = await import("./lib/sensorPipeline");
+    initSensorPipeline();
+    console.log("[Boot] Sensor pipeline active — Consumer → Dispatcher → Inspector");
+
+    console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    console.log("SSE Stream:     GET  /api/sensors/stream");
+    console.log("ML Predict:     POST /api/sensors/predict");
+    console.log("Data Ingest:    POST /api/sensors/ingest");
+    console.log("Pipeline Stats: GET  /api/sensors/pipeline-stats");
+    console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+  });
+
+  const shutdown = async () => {
+    console.log("[Shutdown] Graceful shutdown initiated...");
+    try {
+      const { shutdownSensorPipelineForTests } = await import("./lib/sensorPipeline");
+      shutdownSensorPipelineForTests();
+    } catch { /* ignore */ }
+    try {
+      const { sseManager } = await import("./lib/sseManager");
+      sseManager.shutdownForTests();
+    } catch { /* ignore */ }
+    server.close(async () => {
+      await closeDatabase();
+      process.exit(0);
+    });
+  };
+  process.on("SIGTERM", () => { void shutdown(); });
+  process.on("SIGINT", () => { void shutdown(); });
+}
+
+void startServer();

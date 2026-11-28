@@ -27,7 +27,7 @@ import { signDeviceRequest } from "../lib/deviceAuth";
 import { eventBus } from "../lib/eventBus";
 import { mlWorker } from "../lib/mlWorker";
 import { sseManager } from "../lib/sseManager";
-import { getDb } from "../db";
+import { dbExecute, dbQueryOne } from "../db/adapter";
 
 const DEVICE = { id: "esp32_001", secret: "test-device-secret" };
 
@@ -59,7 +59,6 @@ function signedPost(payload: Record<string, unknown>, extraHeaders: Record<strin
 
 beforeAll(async () => {
   initSensorPipeline();
-  getDb();
   try { await mlWorker.ensureStarted(); } catch { /* ok */ }
 }, 60000);
 
@@ -78,7 +77,6 @@ beforeEach(() => {
 
 describe("CIRM-06: Durable Ingestion Idempotency", () => {
   it("accepts first readingId (202) and returns deterministic 200 duplicate on retry without double-persisting", async () => {
-    const db = getDb();
     const readingId = ***REMOVED***rd-${crypto.randomUUID()}***REMOVED***;
     const payload = {
       sensorId: DEVICE.id,
@@ -86,9 +84,9 @@ describe("CIRM-06: Durable Ingestion Idempotency", () => {
       temperature: 26.5,
     };
 
-    const beforeCount = (
-      db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any
-    ).c;
+    const beforeCount = Number(
+      (await dbQueryOne<any>("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = $1", [readingId]))?.c ?? 0
+    );
     expect(beforeCount).toBe(0);
 
     // 1st request
@@ -97,8 +95,8 @@ describe("CIRM-06: Durable Ingestion Idempotency", () => {
     expect(res1.body.status).toBe("queued");
     expect(res1.body.readingId).toBe(readingId);
 
-    // Wait briefly for async consumer persistence
-    await new Promise((r) => setTimeout(r, 400));
+    // Wait briefly for async consumer / outbox persistence
+    await new Promise((r) => setTimeout(r, 700));
 
     // 2nd request (same readingId, same payload, fresh v2 nonce)
     const res2 = await signedPost(payload);
@@ -112,15 +110,16 @@ describe("CIRM-06: Durable Ingestion Idempotency", () => {
     expect(res3.status).toBe(200);
     expect(res3.body.idempotent).toBe(true);
 
-    await new Promise((r) => setTimeout(r, 300));
-    const afterCount = (
-      db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any
-    ).c;
+    await new Promise((r) => setTimeout(r, 400));
+    const afterCount = Number(
+      (await dbQueryOne<any>("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = $1", [readingId]))?.c ?? 0
+    );
     expect(afterCount).toBe(1);
 
-    const rec = db
-      .prepare("SELECT status FROM ingestion_records WHERE scope_id = ? AND reading_id = ?")
-      .get(DEVICE.id, readingId) as any;
+    const rec = await dbQueryOne<any>(
+      "SELECT status FROM ingestion_records WHERE scope_id = $1 AND reading_id = $2",
+      [DEVICE.id, readingId]
+    );
     expect(rec).toBeTruthy();
     expect(rec.status).toBe("persisted");
   });
@@ -169,32 +168,32 @@ describe("CIRM-06: Durable Ingestion Idempotency", () => {
     expect(resMismatch.body.code).toBe("READING_ID_MISMATCH");
   });
 
-  it("enforces DB-level uniqueness on (COALESCE(device_id, sensor_id), reading_id)", () => {
-    const db = getDb();
+  it("enforces DB-level uniqueness on (COALESCE(device_id, sensor_id), reading_id)", async () => {
     const rid = ***REMOVED***db-uniq-${crypto.randomUUID()}***REMOVED***;
     const now = new Date().toISOString();
 
-    db.prepare(
+    await dbExecute(
       ***REMOVED***INSERT INTO sensor_readings (sensor_id, temp, recorded_at, source, device_id, reading_id)
-       VALUES (?, 22.0, ?, 'hardware', ?, ?)***REMOVED***
-    ).run(DEVICE.id, now, DEVICE.id, rid);
+       VALUES ($1, 22.0, $2, 'hardware', $3, $4)***REMOVED***,
+      [DEVICE.id, now, DEVICE.id, rid]
+    );
 
-    expect(() =>
-      db.prepare(
+    await expect(
+      dbExecute(
         ***REMOVED***INSERT INTO sensor_readings (sensor_id, temp, recorded_at, source, device_id, reading_id)
-         VALUES (?, 22.0, ?, 'hardware', ?, ?)***REMOVED***
-      ).run(DEVICE.id, now, DEVICE.id, rid)
-    ).toThrow(/UNIQUE|CONSTRAINT/i);
+         VALUES ($1, 22.0, $2, 'hardware', $3, $4)***REMOVED***,
+        [DEVICE.id, now, DEVICE.id, rid]
+      )
+    ).rejects.toThrow(/UNIQUE|CONSTRAINT|duplicate key|23505/i);
   });
 
   it("GC-08: concurrent duplicate anomaly submissions produce only 1 reading, 1 alert, and at most 1 mission", async () => {
-    const db = getDb();
-    db.prepare("UPDATE drones SET status = 'idle', battery = 100").run();
+    await dbExecute("UPDATE drones SET status = 'idle', battery = 100");
 
     const readingId = ***REMOVED***rd-conc-${crypto.randomUUID()}***REMOVED***;
-    const readingsBefore = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
-    const alertsBefore = (db.prepare("SELECT COUNT(*) c FROM alerts").get() as any).c;
-    const inspBefore = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const readingsBefore = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = $1", [readingId]))?.c ?? 0);
+    const alertsBefore = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM alerts"))?.c ?? 0);
+    const inspBefore = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM drone_inspections"))?.c ?? 0);
     expect(readingsBefore).toBe(0);
 
     const payload = {
@@ -216,20 +215,18 @@ describe("CIRM-06: Durable Ingestion Idempotency", () => {
     expect(queuedCount).toBe(1);
     expect(dupCount).toBe(4);
 
-    // Wait for async ML ***REMOVED*** dispatch pipeline
-    await new Promise((r) => setTimeout(r, 2500));
+    await new Promise((r) => setTimeout(r, 3000));
 
-    const readingsAfter = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
-    const alertsAfter = (db.prepare("SELECT COUNT(*) c FROM alerts").get() as any).c;
-    const inspAfter = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const readingsAfter = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = $1", [readingId]))?.c ?? 0);
+    const alertsAfter = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM alerts"))?.c ?? 0);
+    const inspAfter = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM drone_inspections"))?.c ?? 0);
 
     expect(readingsAfter).toBe(1);
-    expect(alertsAfter - alertsBefore).toBeLessThanOrEqual(2); // 1 from consumer ***REMOVED*** up to 1 from dispatcher, never 5x
+    expect(alertsAfter - alertsBefore).toBeLessThanOrEqual(2);
     expect(inspAfter - inspBefore).toBe(1);
   }, 20000);
 
   it("GC-09: recovers interrupted queued reading on pipeline restart without silent loss or duplicate side effects", async () => {
-    const db = getDb();
     const readingId = ***REMOVED***rd-rec-${crypto.randomUUID()}***REMOVED***;
     const nowIso = new Date().toISOString();
     const eventPayload = {
@@ -243,26 +240,35 @@ describe("CIRM-06: Durable Ingestion Idempotency", () => {
       payloadHash: "test-hash",
     };
 
-    // Simulate crash right after POST /ingest wrote ingestion_records('queued') before consumer persisted
-    db.prepare(
+    await dbExecute(
       ***REMOVED***INSERT INTO ingestion_records (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, payload_json, response_json)
-       VALUES (?, ?, ?, 'test-hash', 'queued', 0, 'hardware', ?, '{}')***REMOVED***
-    ).run(DEVICE.id, readingId, DEVICE.id, JSON.stringify(eventPayload));
+       VALUES ($1, $2, $3, 'test-hash', 'queued', FALSE, 'hardware', $4::jsonb, '{}'::jsonb)***REMOVED***,
+      [DEVICE.id, readingId, DEVICE.id, JSON.stringify(eventPayload)]
+    );
 
-    // Restart pipeline → recoverQueuedIngestions() runs
+    // If PostgreSQL, also ensure outbox_events has the pending event if simulating pre-claim crash
+    const { isPostgresEnabled } = require("../db/adapter");
+    if (isPostgresEnabled()) {
+      await dbExecute(
+        ***REMOVED***INSERT INTO outbox_events (event_key, topic, scope_id, reading_id, payload, status)
+         VALUES ($1, 'sensor.reading', $2, $3, $4::jsonb, 'pending')
+         ON CONFLICT (event_key) DO NOTHING***REMOVED***,
+        [***REMOVED***ingest:${DEVICE.id}:${readingId}***REMOVED***, DEVICE.id, readingId, JSON.stringify(eventPayload)]
+      );
+    }
+
     shutdownSensorPipelineForTests();
     initSensorPipeline();
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 700));
 
-    const rowsAfterFirst = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
-    const recAfterFirst = db.prepare("SELECT status FROM ingestion_records WHERE scope_id = ? AND reading_id = ?").get(DEVICE.id, readingId) as any;
+    const rowsAfterFirst = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = $1", [readingId]))?.c ?? 0);
+    const recAfterFirst = await dbQueryOne<any>("SELECT status FROM ingestion_records WHERE scope_id = $1 AND reading_id = $2", [DEVICE.id, readingId]);
     expect(rowsAfterFirst).toBe(1);
     expect(recAfterFirst.status).toBe("persisted");
 
-    // Calling recovery again is a no-op (no duplicate row)
-    const replayed = recoverQueuedIngestions();
+    const replayed = await recoverQueuedIngestions();
     expect(replayed).toBe(0);
-    const rowsAfterSecond = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
+    const rowsAfterSecond = Number((await dbQueryOne<any>("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = $1", [readingId]))?.c ?? 0);
     expect(rowsAfterSecond).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getDb } from "../db";
+import { dbExecute, dbQueryOne, parseJsonField } from "../db/adapter";
 import crypto from "crypto";
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
@@ -59,8 +59,7 @@ router.post("/login", validate(loginSchema), async (req, res) => {
   const { email, password } = req.body;
 
   try {
-    const db = getDb();
-    const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email) as any;
+    const user = await dbQueryOne<any>("SELECT * FROM users WHERE LOWER(email) = LOWER($1)", [email]);
     if (!user) return res.status(401).json({ error: { message: "Invalid email or password." } });
 
     const storedHash = user.password_hash ?? user.password ?? "";
@@ -82,15 +81,16 @@ router.post("/signup", validate(signupSchema), async (req, res) => {
   const { name, email, password } = req.body;
 
   try {
-    const db = getDb();
-    const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+    const existing = await dbQueryOne<any>("SELECT id FROM users WHERE LOWER(email) = LOWER($1)", [email]);
     if (existing) return res.status(409).json({ error: { message: "An account with this email already exists." } });
 
     const id = randomUUID();
     const now = new Date().toISOString();
     const hash = await hashPassword(password);
-    db.prepare("INSERT INTO users (id, name, email, password, password_hash, role, created_at) VALUES (?,?,?,?,?,?,?)")
-      .run(id, name, email, "", hash, "user", now);
+    await dbExecute(
+      "INSERT INTO users (id, name, email, password, password_hash, role, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+      [id, name, email, "", hash, "user", now]
+    );
 
     const user = { id, name, email, role: "user" };
     issueToken(res, user);
@@ -107,19 +107,18 @@ router.post("/logout", (req, res) => {
   return res.json({ success: true });
 });
 
-router.get("/me", requireAuth, (req, res) => {
+router.get("/me", requireAuth, async (req, res) => {
   try {
     const userId = (req as any).user.id;
-    const db = getDb();
-    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as any;
+    const user = await dbQueryOne<any>("SELECT * FROM users WHERE id = $1", [userId]);
     if (!user) return res.status(404).json({ error: { message: "User not found" } });
 
     let avatar = "";
     let organization = "";
     try {
-      const sRow = db.prepare("SELECT settings_json FROM user_settings WHERE user_id = ?").get(userId) as any;
+      const sRow = await dbQueryOne<any>("SELECT settings_json FROM user_settings WHERE user_id = $1", [userId]);
       if (sRow?.settings_json) {
-        const s = JSON.parse(sRow.settings_json);
+        const s = parseJsonField<any>(sRow.settings_json, {});
         avatar = s.profile?.avatar || "";
         organization = s.profile?.organization || "";
       }
@@ -143,13 +142,12 @@ router.patch("/profile", requireAuth, validate(profilePatchSchema), async (req, 
     const { fullName, name, email, organization, avatar } = req.body;
     const newName = fullName || name;
 
-    const db = getDb();
-    if (newName) db.prepare("UPDATE users SET name = ? WHERE id = ?").run(newName, userId);
-    if (email) { try { db.prepare("UPDATE users SET email = ? WHERE id = ?").run(email, userId); } catch {} }
+    if (newName) await dbExecute("UPDATE users SET name = $1 WHERE id = $2", [newName, userId]);
+    if (email) { try { await dbExecute("UPDATE users SET email = $1 WHERE id = $2", [email, userId]); } catch {} }
 
     let currentSettings: any = {};
-    const sRow = db.prepare("SELECT settings_json FROM user_settings WHERE user_id = ?").get(userId) as any;
-    if (sRow?.settings_json) { try { currentSettings = JSON.parse(sRow.settings_json); } catch {} }
+    const sRow = await dbQueryOne<any>("SELECT settings_json FROM user_settings WHERE user_id = $1", [userId]);
+    if (sRow?.settings_json) { currentSettings = parseJsonField<any>(sRow.settings_json, {}); }
     currentSettings.profile = {
       ...(currentSettings.profile || {}),
       fullName: newName || currentSettings.profile?.fullName || "",
@@ -158,9 +156,12 @@ router.patch("/profile", requireAuth, validate(profilePatchSchema), async (req, 
       avatar: avatar !== undefined ? avatar : currentSettings.profile?.avatar,
     };
     const jsonStr = JSON.stringify(currentSettings);
-    db.prepare("INSERT INTO user_settings (user_id, settings_json, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(user_id) DO UPDATE SET settings_json = excluded.settings_json, updated_at = excluded.updated_at").run(userId, jsonStr);
+    await dbExecute(
+      "INSERT INTO user_settings (user_id, settings_json, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT(user_id) DO UPDATE SET settings_json = EXCLUDED.settings_json, updated_at = EXCLUDED.updated_at",
+      [userId, jsonStr]
+    );
 
-    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as any;
+    const user = await dbQueryOne<any>("SELECT * FROM users WHERE id = $1", [userId]);
     return res.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, avatar: currentSettings.profile?.avatar || "", organization: currentSettings.profile?.organization || "" } });
   } catch (err) {
     console.error("[Auth] Profile update failed:", err);

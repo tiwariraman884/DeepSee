@@ -43,3 +43,9 @@
 | **FR-21** | NFR-10 | ADR-012 | Planned ***REMOVED***audit_logs***REMOVED*** | None yet | S02 / Post-S02 |
 | **FR-22** | NFR-07, NFR-08, NFR-12 | ADR-011 | ***REMOVED***scripts/db-maintenance.js***REMOVED*** | ***REMOVED***dbMaintenance.test.ts***REMOVED***, ***REMOVED***testIsolation.test.ts***REMOVED*** | Done SQLite / S02 PG |
 | **FR-23, FR-24** | — | ADR-004 | ***REMOVED***hardware/esp32/***REMOVED*** | None | Stage II / III |
+
+---
+
+## 3. S02 PostgreSQL Verification Status
+- **PG 16 Core & Concurrency Suites:** ***REMOVED***pgConcurrency.test.ts***REMOVED*** (6/6), ***REMOVED***ingestIdempotency.test.ts***REMOVED*** (6/6), ***REMOVED***deviceReplayAuth.test.ts***REMOVED*** (8/8), ***REMOVED***api.test.ts***REMOVED*** (11/11), ***REMOVED***security.test.ts***REMOVED*** (22/22) — all passed against PostgreSQL 16 (***REMOVED***deepsea_jest_****REMOVED*** isolated schemas).
+- **Docker Compose PG 16 E2E:** ***REMOVED***postgres***REMOVED*** ***REMOVED*** ***REMOVED***backend***REMOVED*** ***REMOVED*** ***REMOVED***frontend***REMOVED*** healthy; ***REMOVED***/api/ready***REMOVED*** (***REMOVED***driver=postgres***REMOVED***, ***REMOVED***migrationsApplied=1***REMOVED***, ***REMOVED***ml=true***REMOVED***); signed v2 anomaly ingest (***REMOVED***202***REMOVED***), replay (***REMOVED***403***REMOVED***), duplicate (***REMOVED***200***REMOVED***), 100-req burst (***REMOVED***p50=62.7ms***REMOVED***, ***REMOVED***p95=199.6ms***REMOVED***), ***REMOVED***outbox_done=96***REMOVED***, restart persistence (***REMOVED***96***REMOVED*** rows).

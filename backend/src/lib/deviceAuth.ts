@@ -27,13 +27,21 @@
  */
 import type { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
-import { getDb } from "../db";
+import { dbExecute } from "../db/adapter";
+
+export interface PendingNonceReservation {
+  deviceId: string;
+  nonce: string;
+  nowSec: number;
+  expiresAt: number;
+}
 
 export interface DeviceIdentity {
   kind: "device";
   deviceId: string;
   sensorId: string;
   protocol: "v1" | "v2";
+  pendingNonce?: PendingNonceReservation;
 }
 
 interface DeviceCredential {
@@ -149,7 +157,7 @@ function parseTimestampSeconds(raw: string): number | null {
   return n > 1e12 ? Math.floor(n / 1000) : n;
 }
 
-export function deviceAuth(req: Request, res: Response, next: NextFunction): void {
+export async function deviceAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const deviceId = String(req.headers["x-device-id"] ?? "").trim();
   if (!deviceId) {
     res.status(401).json({ error: "Device credentials required", code: "DEVICE_AUTH_MISSING" });
@@ -237,25 +245,34 @@ export function deviceAuth(req: Request, res: Response, next: NextFunction): voi
       return;
     }
 
-    // Signature is valid — now atomically reserve the nonce in SQLite
-    try {
-      const db = getDb();
-      // Opportunistic cleanup of expired nonces
-      db.prepare("DELETE FROM device_nonces WHERE expires_at < ?").run(nowSec);
-      const expiresAt = tsSec ***REMOVED*** windowSec;
-      db.prepare(
-        "INSERT INTO device_nonces (device_id, nonce, created_at, expires_at) VALUES (?, ?, ?, ?)"
-      ).run(deviceId, nonceHeader, nowSec, expiresAt);
-    } catch (err: any) {
-      if (/UNIQUE|PRIMARY KEY|CONSTRAINT/i.test(err?.message ?? "")) {
-        res.status(403).json({
-          error: "Replay detected: nonce has already been used",
-          code: "REPLAY_DETECTED",
-        });
+    // Signature is valid. For /ingest, defer nonce reservation into the atomic
+    // ingestion***REMOVED***outbox transaction unless there is no transaction (e.g. defer=false).
+    const deferNonceToIngest = req.path === "/ingest";
+    const pendingNonce: PendingNonceReservation = {
+      deviceId,
+      nonce: nonceHeader,
+      nowSec,
+      expiresAt: tsSec ***REMOVED*** windowSec,
+    };
+
+    if (!deferNonceToIngest) {
+      try {
+        await dbExecute("DELETE FROM device_nonces WHERE expires_at < $1", [nowSec]);
+        await dbExecute(
+          "INSERT INTO device_nonces (device_id, nonce, created_at, expires_at) VALUES ($1, $2, $3, $4)",
+          [deviceId, nonceHeader, nowSec, tsSec ***REMOVED*** windowSec]
+        );
+      } catch (err: any) {
+        if (/UNIQUE|PRIMARY KEY|CONSTRAINT|23505|duplicate key/i.test(err?.message ?? "") || err?.code === "23505") {
+          res.status(403).json({
+            error: "Replay detected: nonce has already been used",
+            code: "REPLAY_DETECTED",
+          });
+          return;
+        }
+        res.status(503).json({ error: "Replay protection store unavailable", code: "NONCE_STORE_ERROR" });
         return;
       }
-      res.status(503).json({ error: "Replay protection store unavailable", code: "NONCE_STORE_ERROR" });
-      return;
     }
 
     (req as any).device = {
@@ -263,6 +280,7 @@ export function deviceAuth(req: Request, res: Response, next: NextFunction): voi
       deviceId,
       sensorId: configured.sensorId,
       protocol: "v2",
+      ...(deferNonceToIngest ? { pendingNonce } : {}),
     } satisfies DeviceIdentity;
     next();
     return;

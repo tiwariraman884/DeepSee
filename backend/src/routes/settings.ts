@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getDb } from "../db";
+import { dbExecute, dbQueryOne, parseJsonField } from "../db/adapter";
 import { requireAuth, requireAdmin } from "../lib/authMiddleware";
 import { validate } from "../lib/validate";
 import { settingsPatchSchema } from "../lib/validation";
@@ -35,18 +35,12 @@ function getUserIdFromReq(req: any): string | null {
   return typeof user?.id === "string" && user.id ? user.id : null;
 }
 
-function getMergedSettings(db: any, userId: string) {
-  // Exact id match only. ***REMOVED***WHERE id = ? OR email = 'admin@deepsea.io'***REMOVED*** returned
-  // the ADMIN row whenever the caller's id was not found, leaking another
-  // account's identity and settings.
-  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as any;
-  const row = db.prepare("SELECT user_id, settings_json FROM user_settings WHERE user_id = ?").get(userId) as any;
-  let saved: any = {};
-  if (row?.settings_json) { try { saved = JSON.parse(row.settings_json); } catch {} }
+async function getMergedSettings(userId: string) {
+  const user = await dbQueryOne<any>("SELECT * FROM users WHERE id = $1", [userId]);
+  const row = await dbQueryOne<any>("SELECT user_id, settings_json FROM user_settings WHERE user_id = $1", [userId]);
+  const saved = parseJsonField<any>(row?.settings_json, {});
 
   return {
-    // Identity comes from the users table (the verified session), never from a
-    // fabricated default.
     profile: {
       ...DEFAULT_SETTINGS.profile,
       ...(saved.profile || {}),
@@ -59,23 +53,21 @@ function getMergedSettings(db: any, userId: string) {
   };
 }
 
-router.get("/", requireAuth, (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   try {
-    const db = getDb();
     const userId = getUserIdFromReq(req);
     if (!userId) return res.status(401).json({ error: "Authentication required" });
-    return res.json(getMergedSettings(db, userId));
+    return res.json(await getMergedSettings(userId));
   } catch (err) {
     return internalServerError(res, err);
   }
 });
 
-router.patch("/", requireAdmin, validate(settingsPatchSchema), (req, res) => {
+router.patch("/", requireAdmin, validate(settingsPatchSchema), async (req, res) => {
   try {
-    const db = getDb();
     const userId = getUserIdFromReq(req);
     if (!userId) return res.status(401).json({ error: "Authentication required" });
-    const current = getMergedSettings(db, userId);
+    const current = await getMergedSettings(userId);
     const patch = req.body;
 
     const nextProfile = { ...current.profile, ...(patch.profile || {}) };
@@ -86,17 +78,15 @@ router.patch("/", requireAdmin, validate(settingsPatchSchema), (req, res) => {
     const nextSettings = { profile: nextProfile, notifications: nextNotifications, region: nextRegion, theme: nextTheme };
 
     if (patch.profile) {
-      if (patch.profile.fullName) db.prepare("UPDATE users SET name = ? WHERE id = ?").run(patch.profile.fullName, userId);
-      if (patch.profile.email) { try { db.prepare("UPDATE users SET email = ? WHERE id = ?").run(patch.profile.email, userId); } catch {} }
+      if (patch.profile.fullName) await dbExecute("UPDATE users SET name = $1 WHERE id = $2", [patch.profile.fullName, userId]);
+      if (patch.profile.email) { try { await dbExecute("UPDATE users SET email = $1 WHERE id = $2", [patch.profile.email, userId]); } catch {} }
     }
 
     const jsonStr = JSON.stringify(nextSettings);
-    const exists = db.prepare("SELECT user_id FROM user_settings WHERE user_id = ?").get(userId);
-    if (exists) {
-      db.prepare("UPDATE user_settings SET settings_json = ?, updated_at = datetime('now') WHERE user_id = ?").run(jsonStr, userId);
-    } else {
-      db.prepare("INSERT INTO user_settings (user_id, settings_json, updated_at) VALUES (?, ?, datetime('now'))").run(userId, jsonStr);
-    }
+    await dbExecute(
+      "INSERT INTO user_settings (user_id, settings_json, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT(user_id) DO UPDATE SET settings_json = EXCLUDED.settings_json, updated_at = EXCLUDED.updated_at",
+      [userId, jsonStr]
+    );
 
     return res.json(nextSettings);
   } catch (err) {
@@ -109,12 +99,11 @@ router.put("/", requireAdmin, (req, res, next) => {
   (router as any).handle(req, res, next);
 });
 
-router.post("/export", requireAuth, (req, res) => {
+router.post("/export", requireAuth, async (req, res) => {
   try {
-    const db = getDb();
     const userId = getUserIdFromReq(req);
     if (!userId) return res.status(401).json({ error: "Authentication required" });
-    const data = getMergedSettings(db, userId);
+    const data = await getMergedSettings(userId);
     res.setHeader("Content-Type", "application/json");
     res.setHeader("Content-Disposition", ***REMOVED***attachment; filename="deepsea-settings-${Date.now()}.json"***REMOVED***);
     return res.send(JSON.stringify(data, null, 2));
@@ -123,15 +112,15 @@ router.post("/export", requireAuth, (req, res) => {
   }
 });
 
-router.post("/reset", requireAdmin, (req, res) => {
+router.post("/reset", requireAdmin, async (req, res) => {
   try {
-    const db = getDb();
     const userId = getUserIdFromReq(req);
     if (!userId) return res.status(401).json({ error: "Authentication required" });
-    db.prepare("INSERT OR REPLACE INTO user_settings (user_id, settings_json, updated_at) VALUES (?, ?, datetime('now'))").run(userId, JSON.stringify(DEFAULT_SETTINGS));
-    // Re-read through the merge so the response reflects the real user row
-    // (name/email), not the neutral defaults.
-    return res.json(getMergedSettings(db, userId));
+    await dbExecute(
+      "INSERT INTO user_settings (user_id, settings_json, updated_at) VALUES ($1, $2::jsonb, now()) ON CONFLICT (user_id) DO UPDATE SET settings_json = EXCLUDED.settings_json, updated_at = EXCLUDED.updated_at",
+      [userId, JSON.stringify(DEFAULT_SETTINGS)]
+    );
+    return res.json(await getMergedSettings(userId));
   } catch (err) {
     return internalServerError(res, err);
   }

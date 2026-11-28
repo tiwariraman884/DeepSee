@@ -20,7 +20,7 @@ import authRoutes from "../routes/auth";
 import settingsRoutes from "../routes/settings";
 import sensorsRoutes from "../routes/sensors";
 import { verifyToken, requireAuth } from "../lib/authMiddleware";
-import { getDb } from "../db";
+import { dbExecute, dbQueryOne } from "../db/adapter";
 
 const SECRET = process.env.AUTH_SECRET!;
 
@@ -53,19 +53,17 @@ async function withBypassDisabled<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-beforeAll(() => {
-  const db = getDb();
-  // Two ordinary users so horizontal-access cases are meaningful.
-  db.prepare(***REMOVED***
+beforeAll(async () => {
+  await dbExecute(***REMOVED***
     INSERT INTO users (id, name, email, password, role, created_at)
-    VALUES ('u-sec-alice', 'Alice', 'alice@example.test', '', 'user', datetime('now'))
-    ON CONFLICT(email) DO UPDATE SET name = excluded.name, role = excluded.role
-  ***REMOVED***).run();
-  db.prepare(***REMOVED***
+    VALUES ('u-sec-alice', 'Alice', 'alice@example.test', '', 'user', now())
+    ON CONFLICT(id) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role
+  ***REMOVED***);
+  await dbExecute(***REMOVED***
     INSERT INTO users (id, name, email, password, role, created_at)
-    VALUES ('u-sec-bob', 'Bob', 'bob@example.test', '', 'user', datetime('now'))
-    ON CONFLICT(email) DO UPDATE SET name = excluded.name, role = excluded.role
-  ***REMOVED***).run();
+    VALUES ('u-sec-bob', 'Bob', 'bob@example.test', '', 'user', now())
+    ON CONFLICT(id) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role
+  ***REMOVED***);
 });
 
 describe("verifyToken — JWT verification", () => {
@@ -164,7 +162,7 @@ describe("settings — identity is never fabricated or borrowed", () => {
   it("returns the caller's own identity, not the administrator's", async () => {
     await withBypassDisabled(async () => {
       // Bob has no saved settings row; the old merge returned the admin profile.
-      getDb().prepare("DELETE FROM user_settings WHERE user_id = 'u-sec-bob'").run();
+      await dbExecute("DELETE FROM user_settings WHERE user_id = 'u-sec-bob'");
       const res = await request(app)
         .get("/api/settings")
         .set("Authorization", ***REMOVED***Bearer ${mint({ id: "u-sec-bob", role: "user", exp: future() })}***REMOVED***);
@@ -218,7 +216,7 @@ describe("PATCH /api/auth/profile — validation", () => {
         .set("Authorization", ***REMOVED***Bearer ${alice()}***REMOVED***)
         .send({ role: "admin" });
       expect(res.status).toBe(400);
-      const row = getDb().prepare("SELECT role FROM users WHERE id = 'u-sec-alice'").get() as any;
+      const row = await dbQueryOne<any>("SELECT role FROM users WHERE id = 'u-sec-alice'");
       expect(row.role).toBe("user");
     });
   });
@@ -231,7 +229,7 @@ describe("PATCH /api/auth/profile — validation", () => {
         .send({ id: "u-sec-bob", userId: "u-sec-bob", fullName: "Hacked" });
       // Unknown keys are rejected outright now.
       expect(res.status).toBe(400);
-      const bob = getDb().prepare("SELECT name FROM users WHERE id = 'u-sec-bob'").get() as any;
+      const bob = await dbQueryOne<any>("SELECT name FROM users WHERE id = 'u-sec-bob'");
       expect(bob.name).toBe("Bob");
       expect(res.body.error).not.toMatch(/SQLITE|stack|at Object/i);
     });

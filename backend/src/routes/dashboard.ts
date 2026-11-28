@@ -1,24 +1,21 @@
 import { Router } from "express";
-import { getDb } from "../db";
+import { dbQuery, dbQueryOne, toBool } from "../db/adapter";
 import { requireAuth } from "../lib/authMiddleware";
 import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
-router.get("/overview", requireAuth, (req, res) => {
+router.get("/overview", requireAuth, async (req, res) => {
   try {
-    const db = getDb();
+    const pollutionCount = await dbQueryOne<any>("SELECT COUNT(*) as count FROM pollution_events WHERE status = 'active'");
+    const speciesCount = await dbQueryOne<any>("SELECT COUNT(*) as count FROM species");
+    const sensorsCount = await dbQueryOne<any>("SELECT COUNT(*) as count FROM sensors WHERE online = TRUE");
+    const alertsCount = await dbQueryOne<any>("SELECT COUNT(*) as count FROM alerts WHERE resolved = FALSE");
+    const dronesActive = await dbQueryOne<any>("SELECT COUNT(*) as count FROM drones WHERE status = 'active'");
 
-    const pollutionCount = db.prepare("SELECT COUNT(*) as count FROM pollution_events WHERE status = 'active'").get() as any;
-    const speciesCount = db.prepare("SELECT COUNT(*) as count FROM species").get() as any;
-    const sensorsCount = db.prepare("SELECT COUNT(*) as count FROM sensors WHERE online = 1").get() as any;
-    const alertsCount = db.prepare("SELECT COUNT(*) as count FROM alerts WHERE resolved = 0").get() as any;
-    const dronesActive = db.prepare("SELECT COUNT(*) as count FROM drones WHERE status = 'active'").get() as any;
-
-    // Compute real ocean health from actual data
-    const pollutionRows = db.prepare("SELECT severity FROM pollution_events WHERE status = 'active'").all() as any[];
-    const speciesRows = db.prepare("SELECT conservation, population_trend FROM species").all() as any[];
-    const sensorRows = db.prepare("SELECT online, last_reading_json FROM sensors").all() as any[];
+    const pollutionRows = await dbQuery<any>("SELECT severity FROM pollution_events WHERE status = 'active'");
+    const speciesRows = await dbQuery<any>("SELECT conservation, population_trend FROM species");
+    const sensorRows = await dbQuery<any>("SELECT online, last_reading_json FROM sensors");
 
     const avgSeverity = pollutionRows.length > 0
       ? pollutionRows.reduce((s: number, r: any) => s ***REMOVED*** r.severity, 0) / pollutionRows.length
@@ -35,18 +32,18 @@ router.get("/overview", requireAuth, (req, res) => {
       : 100;
 
     const onlineRatio = sensorRows.length > 0
-      ? sensorRows.filter((r: any) => r.online === 1).length / sensorRows.length
+      ? sensorRows.filter((r: any) => toBool(r.online)).length / sensorRows.length
       : 1;
 
     const oceanHealth = Math.round(pollutionScore * 0.3 ***REMOVED*** bioScore * 0.3 ***REMOVED*** onlineRatio * 100 * 0.4);
 
     return res.json({
       oceanHealth,
-      pollutionHotspots: pollutionCount.count,
-      speciesTracked: speciesCount.count,
-      sensorsOnline: sensorsCount.count,
-      alerts: alertsCount.count,
-      dronesActive: dronesActive.count,
+      pollutionHotspots: Number(pollutionCount?.count ?? 0),
+      speciesTracked: Number(speciesCount?.count ?? 0),
+      sensorsOnline: Number(sensorsCount?.count ?? 0),
+      alerts: Number(alertsCount?.count ?? 0),
+      dronesActive: Number(dronesActive?.count ?? 0),
     });
   } catch (err: any) {
     return internalServerError(res, err);

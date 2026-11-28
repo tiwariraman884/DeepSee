@@ -15,7 +15,7 @@
 import { Router } from "express";
 import fs from "fs";
 import path from "path";
-import { getDb } from "../db";
+import { dbQuery, dbQueryOne, isPostgresEnabled } from "../db/adapter";
 import { requireAuth } from "../lib/authMiddleware";
 import { eventBus } from "../lib/eventBus";
 import { sseManager } from "../lib/sseManager";
@@ -38,73 +38,73 @@ function readArtifact(fileName: string): any | null {
   }
 }
 
-function count(db: any, sql: string, ...params: any[]): number {
+async function count(sql: string, ...params: any[]): Promise<number> {
   try {
-    return (db.prepare(sql).get(...params) as any)?.c ?? 0;
+    const row = await dbQueryOne<any>(sql, params);
+    return Number(row?.c ?? 0);
   } catch {
     return 0;
   }
 }
 
-router.get("/intelligence", requireAuth, (_req, res) => {
+router.get("/intelligence", requireAuth, async (_req, res) => {
   const t0 = Date.now();
   try {
-    const db = getDb();
-
-    // ── Services: real internal checks ───────────────────────────────────────
     const dbT0 = Date.now();
-    db.prepare("SELECT 1 AS ok").get();
+    await dbQueryOne("SELECT 1 AS ok");
     const dbLatencyMs = Date.now() - dbT0;
 
     const bus = eventBus.getStats();
     const sse = sseManager.getStats();
     const mlLifecycle = mlWorker.getLifecycleState();
-    // Transparent rule: any failed or dead-lettered delivery degrades the bus.
     const busStatus = bus.failed === 0 && bus.deadLettered === 0 ? "healthy" : "degraded";
 
-    // ── Operations: COUNT(*) only ────────────────────────────────────────────
-    const sensorsTotal = count(db, "SELECT COUNT(*) c FROM sensors");
-    const sensorsOnline = count(db, "SELECT COUNT(*) c FROM sensors WHERE online = 1");
+    const sensorsTotal = await count("SELECT COUNT(*) c FROM sensors");
+    const sensorsOnline = await count("SELECT COUNT(*) c FROM sensors WHERE online = TRUE");
 
-    const droneRows = (() => {
+    const droneRows = await (async () => {
       try {
-        return db.prepare("SELECT status, COUNT(*) c FROM drones GROUP BY status").all() as any[];
+        return await dbQuery<any>("SELECT status, COUNT(*) c FROM drones GROUP BY status");
       } catch {
         return [];
       }
     })();
     const drones: Record<string, number> = { total: 0, active: 0, idle: 0, offline: 0, charging: 0, returning: 0 };
     for (const row of droneRows) {
-      drones.total ***REMOVED***= row.c;
-      if (row.status in drones) drones[row.status] = row.c;
+      const cnt = Number(row.c);
+      drones.total ***REMOVED***= cnt;
+      if (row.status in drones) drones[row.status] = cnt;
     }
 
-    const inspectionsActive = count(
-      db, "SELECT COUNT(*) c FROM drone_inspections WHERE phase IN ('en_route','arrived','inspecting')"
+    const startOfDayExpr = isPostgresEnabled()
+      ? "date_trunc('day', now())"
+      : "datetime('now','start of day')";
+
+    const inspectionsActive = await count(
+      "SELECT COUNT(*) c FROM drone_inspections WHERE phase IN ('en_route','arrived','inspecting')"
     );
-    const inspectionsCompletedToday = count(
-      db, "SELECT COUNT(*) c FROM drone_inspections WHERE phase = 'complete' AND completed_at >= datetime('now','start of day')"
+    const inspectionsCompletedToday = await count(
+      ***REMOVED***SELECT COUNT(*) c FROM drone_inspections WHERE phase = 'complete' AND completed_at >= ${startOfDayExpr}***REMOVED***
     );
-    const inspectionsTotal = count(db, "SELECT COUNT(*) c FROM drone_inspections");
+    const inspectionsTotal = await count("SELECT COUNT(*) c FROM drone_inspections");
 
-    const alertsToday = count(db, "SELECT COUNT(*) c FROM alerts WHERE timestamp >= datetime('now','start of day')");
-    const alertsCritical = count(db, "SELECT COUNT(*) c FROM alerts WHERE type = 'critical' AND resolved = 0");
-    const alertsUnresolved = count(db, "SELECT COUNT(*) c FROM alerts WHERE resolved = 0");
+    const alertsToday = await count(***REMOVED***SELECT COUNT(*) c FROM alerts WHERE timestamp >= ${startOfDayExpr}***REMOVED***);
+    const alertsCritical = await count("SELECT COUNT(*) c FROM alerts WHERE type = 'critical' AND resolved = FALSE");
+    const alertsUnresolved = await count("SELECT COUNT(*) c FROM alerts WHERE resolved = FALSE");
 
-    const evidenceToday = count(db, "SELECT COUNT(*) c FROM inspection_evidence WHERE captured_at >= datetime('now','start of day')");
-    const evidenceTotal = count(db, "SELECT COUNT(*) c FROM inspection_evidence");
+    const evidenceToday = await count(***REMOVED***SELECT COUNT(*) c FROM inspection_evidence WHERE captured_at >= ${startOfDayExpr}***REMOVED***);
+    const evidenceTotal = await count("SELECT COUNT(*) c FROM inspection_evidence");
 
-    // ── Last completed incident (single query ***REMOVED*** subselect, no N***REMOVED***1) ───────────
     let lastIncident: any = null;
     try {
-      const row = db.prepare(
+      const row = await dbQueryOne<any>(
         ***REMOVED***SELECT i.id, i.severity, i.sensor_name, i.drone_name, i.started_at, i.completed_at,
                 (SELECT COUNT(*) FROM inspection_evidence e WHERE e.inspection_id = i.id) AS evidence_count
          FROM drone_inspections i
          WHERE i.phase = 'complete'
          ORDER BY i.completed_at DESC
          LIMIT 1***REMOVED***
-      ).get() as any;
+      );
       if (row) {
         const dur =
           row.started_at && row.completed_at &&
@@ -116,14 +116,13 @@ router.get("/intelligence", requireAuth, (_req, res) => {
           severity: row.severity,
           sensorName: row.sensor_name,
           droneName: row.drone_name,
-          evidenceCount: row.evidence_count,
+          evidenceCount: Number(row.evidence_count),
           durationSeconds: dur,
           completedAt: row.completed_at,
         };
       }
     } catch { /* lastIncident stays null */ }
 
-    // ── Models: documented artifacts only ────────────────────────────────────
     const anomalyArtifact = readArtifact("anomaly_validation_metrics.json");
     const speciesArtifact = readArtifact("species_classifier_metrics.json");
 
@@ -132,26 +131,18 @@ router.get("/intelligence", requireAuth, (_req, res) => {
     const visionSource = visionPipeline.getActiveSource()?.getStatus() ?? null;
     const visionCaptureAvg = (visionSource as any)?.captureStats?.avgCaptureMs ?? null;
 
-    // ── Hardware telemetry (Phase 6A: ESP32 gateway) ─────────────────────────
-    // Application heartbeat policy: a device is ONLINE only if telemetry was
-    // received within OFFLINE_AFTER_SECONDS (default 90s — device posts every
-    // 10–15s). Computed live from persisted timestamps; nothing is claimed
-    // from mere registration.
     const OFFLINE_AFTER_SECONDS = Math.max(
       10, Number(process.env.OFFLINE_AFTER_SECONDS ?? 90) || 90
     );
     let hardware: any = { registered: false };
     try {
-      const hwSensor = db.prepare("SELECT * FROM sensors WHERE id = 'esp32_001'").get() as any;
+      const hwSensor = await dbQueryOne<any>("SELECT * FROM sensors WHERE id = 'esp32_001'");
       if (hwSensor) {
-        // Prefer the latest HARDWARE-sourced reading: other writers (e.g. a
-        // dev live-data simulator) may post rows for this sensor ID that must
-        // never masquerade as device telemetry.
-        const last = db.prepare(
+        const last = await dbQueryOne<any>(
           ***REMOVED***SELECT temp, ph, salinity, oxygen, turbidity, recorded_at, source, device_id
            FROM sensor_readings WHERE sensor_id = 'esp32_001' AND source = 'hardware'
            ORDER BY recorded_at DESC LIMIT 1***REMOVED***
-        ).get() as any;
+        );
         const lastSeen = last?.recorded_at ?? hwSensor.updated_at ?? null;
         const ageSec = lastSeen && Number.isFinite(Date.parse(lastSeen))
           ? Math.max(0, Math.round((Date.now() - Date.parse(lastSeen)) / 1000))

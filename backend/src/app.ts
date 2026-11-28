@@ -151,30 +151,28 @@ export function createApp() {
   //
   // A liveness probe that reports the model is fine when the model is broken is
   // the exact failure mode that hides outages, so these never do that.
-  const componentChecks = () => {
+  const componentChecks = async () => {
     const { mlWorker } = require("./lib/mlWorker");
     const { isSensorPipelineActive } = require("./lib/sensorPipeline");
-
     const { checkStorageHealth } = require("./lib/storageHealth");
-    const { resolveDataDir } = require("./db");
-    let dbOk = false;
-    let dbLatencyMs: number | null = null;
-    let dbError: string | null = null;
+    const { resolveDataDir, getDb } = require("./db");
+    const { checkDatabaseReady, isPostgresEnabled } = require("./db/adapter");
+
+    const dbCheck = await checkDatabaseReady();
     let dbInstance: any = null;
-    try {
-      const { getDb } = require("./db");
-      dbInstance = getDb();
-      const t0 = process.hrtime.bigint();
-      dbInstance.prepare("SELECT 1 AS ok").get();
-      dbLatencyMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6 * 100) / 100;
-      dbOk = true;
-    } catch (err: any) {
-      dbError = err?.message ?? "database unavailable";
+    if (!isPostgresEnabled() && dbCheck.ok) {
+      try { dbInstance = getDb(); } catch { /* ignore */ }
     }
     const storage = checkStorageHealth(resolveDataDir(), dbInstance);
 
     return {
-      database: { ok: dbOk, latencyMs: dbLatencyMs, ...(dbError ? { error: dbError } : {}) },
+      database: {
+        ok: dbCheck.ok,
+        driver: dbCheck.driver,
+        latencyMs: dbCheck.latencyMs,
+        ...(dbCheck.migrationsApplied !== undefined ? { migrationsApplied: dbCheck.migrationsApplied } : {}),
+        ...(dbCheck.error ? { error: dbCheck.error } : {}),
+      },
       storage,
       ml: {
         ok: mlWorker.isReady(),
@@ -185,13 +183,10 @@ export function createApp() {
     };
   };
 
-  app.get("/api/health", (_req, res) => {
+  app.get("/api/health", async (_req, res) => {
     const { sseManager } = require("./lib/sseManager");
     const { eventBus } = require("./lib/eventBus");
-    const checks = componentChecks();
-    // Liveness: the process is up and the database (the only hard dependency
-    // for every route) responds. ML degradation is reported, not fatal, because
-    // telemetry is still stored without a verdict (see sensorConsumer).
+    const checks = await componentChecks();
     res.status(checks.database.ok ? 200 : 503).json({
       status: checks.database.ok ? "ok" : "degraded",
       uptime: process.uptime(),
@@ -202,8 +197,8 @@ export function createApp() {
     });
   });
 
-  app.get("/api/ready", (_req, res) => {
-    const checks = componentChecks();
+  app.get("/api/ready", async (_req, res) => {
+    const checks = await componentChecks();
     const ready = checks.database.ok && checks.ml.ok && checks.storage.ok;
     res.status(ready ? 200 : 503).json({
       status: ready ? "ready" : "not_ready",

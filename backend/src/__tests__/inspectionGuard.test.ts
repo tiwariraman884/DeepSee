@@ -92,19 +92,24 @@ afterEach(() => {
 });
 
 describe("mission guard lifecycle", () => {
-  it("Case A — active mission blocks a second dispatch", () => {
+  const settle = () => new Promise((r) => setTimeout(r, 25));
+
+  it("Case A — active mission blocks a second dispatch", async () => {
     eventBus.publish<AnomalyEvent>(TOPICS.ML_ANOMALY, anomalyEvent());
+    await settle();
     const first = dispatcher.getActiveInspectionId();
     expect(first).toBeTruthy();
 
     // Second anomaly while A is active → suppressed, guard keeps A's id.
     eventBus.publish<AnomalyEvent>(TOPICS.ML_ANOMALY, anomalyEvent());
+    await settle();
     expect(dispatcher.getActiveInspectionId()).toBe(first);
     expect(dispatcher.isInspectionActive()).toBe(true);
   });
 
-  it("Case C — unrelated completion does not clear the active mission", () => {
+  it("Case C — unrelated completion does not clear the active mission", async () => {
     eventBus.publish<AnomalyEvent>(TOPICS.ML_ANOMALY, anomalyEvent());
+    await settle();
     const active = dispatcher.getActiveInspectionId();
     expect(active).toBeTruthy();
 
@@ -116,8 +121,9 @@ describe("mission guard lifecycle", () => {
     expect(dispatcher.isInspectionActive()).toBe(true);
   });
 
-  it("Case B — matching completion releases the guard; next dispatch proceeds immediately", () => {
+  it("Case B — matching completion releases the guard; next dispatch proceeds immediately", async () => {
     eventBus.publish<AnomalyEvent>(TOPICS.ML_ANOMALY, anomalyEvent());
+    await settle();
     const first = dispatcher.getActiveInspectionId();
     expect(first).toBeTruthy();
 
@@ -130,12 +136,13 @@ describe("mission guard lifecycle", () => {
 
     // No 120s wait: the very next anomaly dispatches a NEW inspection.
     eventBus.publish<AnomalyEvent>(TOPICS.ML_ANOMALY, anomalyEvent());
+    await settle();
     const second = dispatcher.getActiveInspectionId();
     expect(second).toBeTruthy();
     expect(second).not.toBe(first);
   });
 
-  it("Case D — stop/start leaves no duplicate completion subscriptions", () => {
+  it("Case D — stop/start leaves no duplicate completion subscriptions", async () => {
     dispatcher.stop();
     expect(eventBus.listenerCount(TOPICS.DRONE_INSPECTION_COMPLETED)).toBe(0);
     expect(eventBus.listenerCount(TOPICS.ML_ANOMALY)).toBe(0);
@@ -147,6 +154,7 @@ describe("mission guard lifecycle", () => {
 
     // Functionality restored after restart.
     eventBus.publish<AnomalyEvent>(TOPICS.ML_ANOMALY, anomalyEvent());
+    await settle();
     expect(dispatcher.getActiveInspectionId()).toBeTruthy();
   });
 });

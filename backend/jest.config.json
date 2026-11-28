@@ -6,5 +6,6 @@
     "^.***REMOVED***\\.ts$": "esbuild-jest"
   },
   "setupFiles": ["<rootDir>/jest.setup.ts"],
+  "setupFilesAfterEnv": ["<rootDir>/jest.setupAfterEnv.ts"],
   "globalTeardown": "<rootDir>/jest.globalTeardown.js"
 }

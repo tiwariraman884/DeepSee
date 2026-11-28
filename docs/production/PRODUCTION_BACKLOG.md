@@ -21,3 +21,7 @@
    - Add header-redacting JSON logs, ***REMOVED***/metrics***REMOVED*** endpoint, and 72-hour soak monitoring post-S02.
 8. **WCAG 2.2 AA Full Audit Closure** (***REMOVED***NFR-11***REMOVED***):
    - Complete manual ***REMOVED*** ***REMOVED***axe-core***REMOVED*** AA verification across all dashboard routes before Gate D public release.
+9. **Jest ***REMOVED***--forceExit***REMOVED*** Resource Lifecycle** (***REMOVED***backend/jest.globalTeardown.js***REMOVED***):
+   - ***REMOVED***npx jest***REMOVED*** still uses ***REMOVED***--forceExit***REMOVED*** due to resident worker/timer handles; clean per-suite async teardown remains a non-blocking hygiene item.
+10. **Host Windows Application Control on ***REMOVED***sklearn***REMOVED*** ***REMOVED***.pyd***REMOVED*** (***REMOVED***_datasets_pair***REMOVED***)**:
+   - Local Windows host Python 3.14 had a Windows App Control DLL block on ***REMOVED***_datasets_pair***REMOVED***; Linux Docker (***REMOVED***node:22-bookworm***REMOVED*** / Python 3.11) and ***REMOVED***ML_SERVICE_URL***REMOVED*** are unaffected.

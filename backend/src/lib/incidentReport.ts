@@ -15,7 +15,7 @@
  * 1 evidence query (no N***REMOVED***1).
  */
 
-import { getDb } from "../db";
+import { dbExecute, dbQuery, dbQueryOne, isPostgresEnabled, parseJsonField } from "../db/adapter";
 import { normaliseConfidence } from "./confidence";
 
 export class InspectionNotFoundError extends Error {
@@ -190,64 +190,66 @@ function extractAnomalyScore(summary: string | null): number | null {
  * Load-or-generate the incident report snapshot for a completed inspection.
  * Idempotent: a second call returns the already-persisted snapshot.
  */
-export function getOrCreateIncidentReport(
+export async function getOrCreateIncidentReport(
   inspectionId: string,
   generatedBy: string | null = null
-): { report: IncidentReport; created: boolean } {
-  const db = getDb();
-
+): Promise<{ report: IncidentReport; created: boolean }> {
   // ── 0. Idempotency: return the persisted snapshot if it exists ─────────────
-  const existing = db.prepare(
-    "SELECT report_json FROM incident_reports WHERE inspection_id = ?"
-  ).get(inspectionId) as any;
+  const existing = await dbQueryOne<any>(
+    "SELECT report_json FROM incident_reports WHERE inspection_id = $1",
+    [inspectionId]
+  );
   if (existing?.report_json) {
-    return { report: JSON.parse(existing.report_json) as IncidentReport, created: false };
+    return { report: parseJsonField<IncidentReport>(existing.report_json, existing.report_json), created: false };
   }
 
   // ── 1. Inspection (must exist and be complete) ──────────────────────────────
-  const inspection = db.prepare("SELECT * FROM drone_inspections WHERE id = ?").get(inspectionId) as any;
+  const inspection = await dbQueryOne<any>("SELECT * FROM drone_inspections WHERE id = $1", [inspectionId]);
   if (!inspection) throw new InspectionNotFoundError(inspectionId);
   if (inspection.phase !== "complete") throw new InspectionIncompleteError(inspectionId, inspection.phase);
 
   // ── 2. Alert (via persisted link) ───────────────────────────────────────────
   const alert = inspection.alert_id
-    ? (db.prepare("SELECT * FROM alerts WHERE id = ?").get(inspection.alert_id) as any)
+    ? await dbQueryOne<any>("SELECT * FROM alerts WHERE id = $1", [inspection.alert_id])
     : null;
 
   // ── 3. Sensor ───────────────────────────────────────────────────────────────
   const sensor = inspection.sensor_id
-    ? (db.prepare("SELECT * FROM sensors WHERE id = ?").get(inspection.sensor_id) as any)
+    ? await dbQueryOne<any>("SELECT * FROM sensors WHERE id = $1", [inspection.sensor_id])
     : null;
 
   // ── 4. Trigger reading: closest persisted reading to the alert timestamp ────
   let reading: any = null;
   const referenceTs = alert?.timestamp ?? inspection.started_at;
   if (inspection.sensor_id && referenceTs) {
-    reading = db.prepare(
+    const orderExpr = isPostgresEnabled()
+      ? "ABS(EXTRACT(EPOCH FROM (recorded_at::timestamptz - $2::timestamptz)))"
+      : "ABS(strftime('%s', recorded_at) - strftime('%s', $2))";
+    reading = await dbQueryOne<any>(
       ***REMOVED***SELECT sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at, source, device_id
        FROM sensor_readings
-       WHERE sensor_id = ?
-       ORDER BY ABS(strftime('%s', recorded_at) - strftime('%s', ?))
-       LIMIT 1***REMOVED***
-    ).get(inspection.sensor_id, referenceTs) as any;
+       WHERE sensor_id = $1
+       ORDER BY ${orderExpr}
+       LIMIT 1***REMOVED***,
+      [inspection.sensor_id, referenceTs]
+    );
   }
-  // Provenance of the incident data (Phase 6B): the closest reading that
-  // carries source metadata — REAL HARDWARE vs simulated vs manual.
   const provenance = reading?.source
     ? { source: reading.source, deviceId: reading.device_id ?? null }
     : null;
 
   // ── 5. Evidence (chronological) ***REMOVED*** persisted AI findings ─────────────────────
-  const evidenceRows = (db.prepare(
+  const evidenceRows = (await dbQuery<any>(
     ***REMOVED***SELECT id, kind, label, confidence, detail, captured_at, frame_id, source_type
      FROM inspection_evidence
-     WHERE inspection_id = ?
-     ORDER BY captured_at ASC***REMOVED***
-  ).all(inspectionId) as any[]) ?? [];
+     WHERE inspection_id = $1
+     ORDER BY captured_at ASC***REMOVED***,
+    [inspectionId]
+  )) ?? [];
 
   let threatFindings: { kind: string; label: string; confidence: number | null; detail: string | null }[] = [];
   try {
-    const parsed = JSON.parse(inspection.threat_json ?? "[]");
+    const parsed = parseJsonField<any[]>(inspection.threat_json, []);
     if (Array.isArray(parsed)) {
       threatFindings = parsed.map((f: any) => ({
         kind: strOrNull(f?.kind) ?? "unknown",
@@ -291,10 +293,11 @@ export function getOrCreateIncidentReport(
     representativeFrameId: null as string | null,
   };
   try {
-    const frameRows = (db.prepare(
+    const frameRows = (await dbQuery<any>(
       ***REMOVED***SELECT id, source_type, camera_id, processing_status
-       FROM vision_frames WHERE inspection_id = ? ORDER BY captured_at ASC***REMOVED***
-    ).all(inspectionId) as any[]) ?? [];
+       FROM vision_frames WHERE inspection_id = $1 ORDER BY captured_at ASC***REMOVED***,
+      [inspectionId]
+    )) ?? [];
     if (frameRows.length > 0) {
       vision = {
         sourceType: strOrNull(frameRows[0].source_type),
@@ -438,46 +441,51 @@ export function getOrCreateIncidentReport(
   };
 
   // ── Persist snapshot (idempotent via UNIQUE inspection_id) ──────────────────
-  db.prepare(
-    ***REMOVED***INSERT OR IGNORE INTO incident_reports
-       (id, inspection_id, alert_id, severity, report_json, generated_at, generated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)***REMOVED***
-  ).run(
-    report.reportId,
-    inspection.id,
-    inspection.alert_id ?? null,
-    inspection.severity ?? null,
-    JSON.stringify(report),
-    generatedAt,
-    generatedBy
+  await dbExecute(
+    isPostgresEnabled()
+      ? ***REMOVED***INSERT INTO incident_reports
+           (id, inspection_id, alert_id, severity, report_json, generated_at, generated_by)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+         ON CONFLICT (inspection_id) DO NOTHING***REMOVED***
+      : ***REMOVED***INSERT OR IGNORE INTO incident_reports
+           (id, inspection_id, alert_id, severity, report_json, generated_at, generated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)***REMOVED***,
+    [
+      report.reportId,
+      inspection.id,
+      inspection.alert_id ?? null,
+      inspection.severity ?? null,
+      JSON.stringify(report),
+      generatedAt,
+      generatedBy,
+    ]
   );
 
   return { report, created: true };
 }
 
 /** List persisted incident snapshots (newest first) with optional filters. */
-export function listIncidentReports(options: {
+export async function listIncidentReports(options: {
   limit?: number | string;
   severity?: string;
-}): { reports: { reportId: string; inspectionId: string; severity: string | null; location: string | null; sensorName: string | null; generatedAt: string }[]; total: number } {
-  const db = getDb();
+}): Promise<{ reports: { reportId: string; inspectionId: string; severity: string | null; location: string | null; sensorName: string | null; generatedAt: string }[]; total: number }> {
   const limit = Math.min(Math.max(Number(options.limit) || 50, 1), 200);
   const allowedSeverities = ["critical", "high", "medium", "low"];
   const severity = allowedSeverities.includes(String(options.severity)) ? String(options.severity) : null;
 
   let query = ***REMOVED***SELECT id, inspection_id, severity, report_json, generated_at FROM incident_reports WHERE 1=1***REMOVED***;
   const params: any[] = [];
+  let idx = 1;
   if (severity) {
-    query ***REMOVED***= ***REMOVED*** AND severity = ?***REMOVED***;
+    query ***REMOVED***= ***REMOVED*** AND severity = $${idx***REMOVED******REMOVED***}***REMOVED***;
     params.push(severity);
   }
-  query ***REMOVED***= ***REMOVED*** ORDER BY generated_at DESC LIMIT ?***REMOVED***;
+  query ***REMOVED***= ***REMOVED*** ORDER BY generated_at DESC LIMIT $${idx***REMOVED******REMOVED***}***REMOVED***;
   params.push(limit);
 
-  const rows = db.prepare(query).all(...params) as any[];
+  const rows = await dbQuery<any>(query, params);
   const reports = rows.map((r) => {
-    let parsed: any = null;
-    try { parsed = JSON.parse(r.report_json); } catch { /* ignore */ }
+    const parsed = parseJsonField<any>(r.report_json, null);
     return {
       reportId: r.id,
       inspectionId: r.inspection_id,

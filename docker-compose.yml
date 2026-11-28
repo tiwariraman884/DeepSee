@@ -15,6 +15,22 @@
 # There is no ***REMOVED***version:***REMOVED*** key — Compose v2 ignores it and warns.
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-deepsea}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      - POSTGRES_DB=${POSTGRES_DB:-deepsea}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-deepsea} -d ${POSTGRES_DB:-deepsea}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   backend:
     build:
       context: .
@@ -22,29 +38,22 @@ services:
     ports:
       - "5000:5000"
     env_file:
-      # Non-secret ***REMOVED*** secret values are read from the same git-ignored file the
-      # local dev server uses, so compose and ***REMOVED***npm run dev:backend***REMOVED*** cannot drift.
-      # ***REMOVED***required: false***REMOVED*** keeps the file optional: a deployment that injects
-      # variables from the orchestrator does not need it.
       - path: .env
         required: false
     environment:
       - NODE_ENV=production
-      # Debian's python3 package (backend/Dockerfile) installs /usr/bin/python3.
-      # The previous /usr/local/bin/python does not exist in node:20-bookworm,
-      # which made every ML spawn fail with ENOENT while the API still answered
-      # 200. lib/python.ts additionally validates the interpreter before use.
       - PYTHON_BIN=/usr/bin/python3
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
-      # SQLite lives on the named volume below, not inside the image layer.
       - DEEPSEA_DATA_DIR=/app/.data
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-deepsea}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-deepsea}
       - ESP32_DEVICE_KEYS=${ESP32_DEVICE_KEYS:-}
       - ESP32_DEVICE_KEY=${ESP32_DEVICE_KEY:-}
       - DEVICE_AUTH_REQUIRE_SIGNED=${DEVICE_AUTH_REQUIRE_SIGNED:-true}
     volumes:
-      # Persistent telemetry, alerts, missions and inspection history. Without
-      # this every ***REMOVED***docker compose down***REMOVED*** destroyed the database.
       - backend-data:/app/.data
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       # /api/ready, not /api/health: readiness asserts the database answers a
@@ -115,3 +124,5 @@ services:
 
 volumes:
   backend-data:
+  postgres-data:
+

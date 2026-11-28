@@ -14,7 +14,7 @@
  */
 import { Router } from "express";
 import { eventBus, TOPICS, SensorReadingEvent } from "../lib/eventBus";
-import { getDb } from "../db";
+import { dbQuery, dbQueryOne, parseJsonField } from "../db/adapter";
 import { selectDrone, MIN_BATTERY_PCT, formatEta } from "../lib/droneSelection";
 import { requireAuth } from "../lib/authMiddleware";
 import { getDroneDispatcher } from "../lib/sensorPipeline";
@@ -41,37 +41,34 @@ function rememberScenario(scenarioId: string, startedAtMs: number, sensorId: str
   }
 }
 
-function findInspectionForScenario(db: any, scenarioId: string): any | null {
+async function findInspectionForScenario(scenarioId: string): Promise<any | null> {
   const registered = scenarioStarts.get(scenarioId);
   if (registered) {
-    // In-process registry: same clock as the inspection timestamps, so an
-    // exact lower bound is correct — no tolerance window that could admit an
-    // older inspection from a previous scenario.
     const sinceIso = new Date(registered.startedAtMs).toISOString();
-    return (db.prepare(
+    return (await dbQueryOne<any>(
       ***REMOVED***SELECT * FROM drone_inspections
-       WHERE sensor_id = ? AND started_at >= ?
-       ORDER BY started_at ASC LIMIT 1***REMOVED***
-    ).get(registered.sensorId, sinceIso) as any) ?? null;
+       WHERE sensor_id = $1 AND started_at >= $2
+       ORDER BY started_at ASC LIMIT 1***REMOVED***,
+      [registered.sensorId, sinceIso]
+    )) ?? null;
   }
-  // Legacy fallback for ids from before the registry (or another process):
-  // scenario ids look like ***REMOVED***scenario-<epochMs>-<rand>***REMOVED***, with a small
-  // tolerance for clock skew. Those scenarios always targeted sensor_001.
   const m = /^scenario-(\d{10,})-/.exec(String(scenarioId));
   if (!m) return null;
   const sinceIso = new Date(Number(m[1]) - 10_000).toISOString();
-  return (db.prepare(
+  return (await dbQueryOne<any>(
     ***REMOVED***SELECT * FROM drone_inspections
-     WHERE sensor_id = ? AND started_at >= ?
-     ORDER BY started_at ASC LIMIT 1***REMOVED***
-  ).get(LEGACY_DEMO_SENSOR_ID, sinceIso) as any) ?? null;
+     WHERE sensor_id = $1 AND started_at >= $2
+     ORDER BY started_at ASC LIMIT 1***REMOVED***,
+    [LEGACY_DEMO_SENSOR_ID, sinceIso]
+  )) ?? null;
 }
 
-function buildScenarioStatus(db: any, inspection: any, scenarioId: string) {
-  // Get evidence count
-  const evidenceCount = (db.prepare(
-    "SELECT COUNT(*) as count FROM inspection_evidence WHERE inspection_id = ?"
-  ).get(inspection.id) as any)?.count ?? 0;
+async function buildScenarioStatus(inspection: any, scenarioId: string) {
+  const row = await dbQueryOne<any>(
+    "SELECT COUNT(*) as count FROM inspection_evidence WHERE inspection_id = $1",
+    [inspection.id]
+  );
+  const evidenceCount = Number(row?.count ?? 0);
 
   return {
     scenarioId,
@@ -106,37 +103,31 @@ const DEMO_ANOMALY_READING = {
  * The scenario injects the same anomaly values into whichever station is
  * chosen, so each completed run leaves the fleet at a different place.
  */
-function pickScenarioSensor(db: any): { id: string; name: string; lat: number; lng: number } | null {
-  const last = db.prepare(
+async function pickScenarioSensor(): Promise<{ id: string; name: string; lat: number; lng: number } | null> {
+  const last = await dbQueryOne<{ sensor_id?: string }>(
     "SELECT sensor_id FROM drone_inspections ORDER BY started_at DESC LIMIT 1"
-  ).get() as { sensor_id?: string } | undefined;
+  );
   const lastId = last?.sensor_id ?? "";
 
-  const next = db.prepare(
+  const next = await dbQueryOne<any>(
     ***REMOVED***SELECT id, name, lat, lng FROM sensors
-     WHERE id != ? AND online = 1 AND lat IS NOT NULL AND lng IS NOT NULL
-     ORDER BY RANDOM() LIMIT 1***REMOVED***
-  ).get(lastId) as any;
+     WHERE id != $1 AND online = TRUE AND lat IS NOT NULL AND lng IS NOT NULL
+     ORDER BY RANDOM() LIMIT 1***REMOVED***,
+    [lastId]
+  );
   if (next) return next;
 
-  // Fallback: allow an offline station rather than repeating the last target.
-  return (db.prepare(
+  return (await dbQueryOne<any>(
     ***REMOVED***SELECT id, name, lat, lng FROM sensors
-     WHERE id != ? AND lat IS NOT NULL AND lng IS NOT NULL
-     ORDER BY RANDOM() LIMIT 1***REMOVED***
-  ).get(lastId) as any) ?? null;
+     WHERE id != $1 AND lat IS NOT NULL AND lng IS NOT NULL
+     ORDER BY RANDOM() LIMIT 1***REMOVED***,
+    [lastId]
+  )) ?? null;
 }
 
-/**
- * POST /api/demo/emergency-scenario
- *
- * Starts a controlled emergency scenario using the real pipeline.
- * Returns immediately — the workflow runs asynchronously.
- */
-router.post("/emergency-scenario", requireAuth, (req, res) => {
+router.post("/emergency-scenario", requireAuth, async (req, res) => {
   console.log("[Demo] Emergency scenario request received");
   try {
-  // ── 1. Check ML worker availability ──────────────────────────────────────
   if (!mlWorker.isReady()) {
     console.log("[Demo] Emergency scenario failed: ml_worker_not_ready");
     return res.status(503).json({
@@ -148,7 +139,6 @@ router.post("/emergency-scenario", requireAuth, (req, res) => {
     });
   }
 
-  // ── 2. Check active inspection guard ────────────────────────────────────
   const dispatcher = getDroneDispatcher();
   if (dispatcher?.isInspectionActive()) {
     console.log("[Demo] Emergency scenario failed: inspection_in_progress");
@@ -161,9 +151,7 @@ router.post("/emergency-scenario", requireAuth, (req, res) => {
     });
   }
 
-  // ── 3. Pick a target different from the last mission, then verify a drone ─
-  const db = getDb();
-  const sensor = pickScenarioSensor(db);
+  const sensor = await pickScenarioSensor();
   if (!sensor) {
     console.log("[Demo] Emergency scenario failed: no sensor location available");
     return res.status(500).json({
@@ -175,7 +163,7 @@ router.post("/emergency-scenario", requireAuth, (req, res) => {
     });
   }
 
-  const candidates = db.prepare("SELECT id, name, lat, lng, battery, status FROM drones").all() as any[];
+  const candidates = await dbQuery<any>("SELECT id, name, lat, lng, battery, status FROM drones");
   const selection = selectDrone(candidates, { targetLat: sensor.lat, targetLng: sensor.lng });
 
   if (!selection) {
@@ -248,71 +236,55 @@ router.post("/emergency-scenario", requireAuth, (req, res) => {
  * deterministically via the recorded scenario start time (see above) —
  * never by millisecond ID-prefix matching.
  */
-router.get("/scenario/:id", requireAuth, (req, res) => {
+router.get("/scenario/:id", requireAuth, async (req, res) => {
   const { id } = req.params;
-  const db = getDb();
-
-  const inspection = findInspectionForScenario(db, String(id));
+  const inspection = await findInspectionForScenario(String(id));
   if (!inspection) {
     return res.status(404).json({ error: "Scenario not found" });
   }
 
-  return res.json(buildScenarioStatus(db, inspection, String(id)));
+  return res.json(await buildScenarioStatus(inspection, String(id)));
 });
 
-/**
- * GET /api/demo/active-mission
- *
- * Latest autonomous-response mission for late-joining clients. A tab opened
- * mid-mission missed the live ***REMOVED***drone_dispatch***REMOVED*** SSE event; a tab opened after
- * completion missed every event. Both hydrate from the persisted inspection
- * row, including the full decided searoute and the evidence findings.
- *
- * Completed missions stay available for 30 minutes so the Drone Center can
- * show the finished dispatch instead of falling back to an empty fleet view.
- */
-router.get("/active-mission", requireAuth, (_req, res) => {
-  const db = getDb();
+router.get("/active-mission", requireAuth, async (_req, res) => {
   try {
     const cutoff = new Date(Date.now() - 30 * 60_000).toISOString();
-    const inspection = db.prepare(
+    const inspection = await dbQueryOne<any>(
       ***REMOVED***SELECT * FROM drone_inspections
-       WHERE (phase IN ('en_route', 'arrived', 'inspecting') AND started_at >= ?)
-          OR (phase IN ('complete', 'aborted') AND completed_at >= ?)
-       ORDER BY started_at DESC LIMIT 1***REMOVED***
-    ).get(cutoff, cutoff) as any;
+       WHERE (phase IN ('en_route', 'arrived', 'inspecting') AND started_at >= $1)
+          OR (phase IN ('complete', 'aborted') AND completed_at >= $2)
+       ORDER BY started_at DESC LIMIT 1***REMOVED***,
+      [cutoff, cutoff]
+    );
     if (!inspection) {
       return res.json({ active: false });
     }
 
     let path: { lat: number; lng: number }[] = [];
-    try {
-      const parsed = JSON.parse(inspection.route_json ?? "[]");
-      if (Array.isArray(parsed)) {
-        path = parsed.filter(
-          (p: any) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
-        );
-      }
-    } catch { /* malformed route → no path, mission still reported */ }
+    const parsedPath = parseJsonField<any[]>(inspection.route_json, []);
+    if (Array.isArray(parsedPath)) {
+      path = parsedPath.filter(
+        (p: any) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+      );
+    }
 
     let findings: { kind: string; label: string; confidence: number; detail: string }[] = [];
-    try {
-      const parsed = JSON.parse(inspection.threat_json ?? "[]");
-      if (Array.isArray(parsed)) {
-        findings = parsed.filter(
-          (f: any) =>
-            f &&
-            typeof f.kind === "string" &&
-            typeof f.label === "string" &&
-            typeof f.confidence === "number" &&
-            typeof f.detail === "string"
-        );
-      }
-    } catch { /* malformed findings → report the mission without them */ }
+    const parsedFindings = parseJsonField<any[]>(inspection.threat_json, []);
+    if (Array.isArray(parsedFindings)) {
+      findings = parsedFindings.filter(
+        (f: any) =>
+          f &&
+          typeof f.kind === "string" &&
+          typeof f.label === "string" &&
+          typeof f.confidence === "number" &&
+          typeof f.detail === "string"
+      );
+    }
 
-    const drone = db.prepare(
-      "SELECT id, name, status, battery, lat, lng FROM drones WHERE id = ?"
-    ).get(inspection.drone_id) as any;
+    const drone = await dbQueryOne<any>(
+      "SELECT id, name, status, battery, lat, lng FROM drones WHERE id = $1",
+      [inspection.drone_id]
+    );
     const etaSeconds = Number(inspection.eta_seconds);
     const etaDisplay = Number.isFinite(etaSeconds) ? formatEta(etaSeconds) : null;
     const active = ["en_route", "arrived", "inspecting"].includes(inspection.phase);
@@ -378,19 +350,19 @@ router.get("/active-mission", requireAuth, (_req, res) => {
  * Direct deterministic lookup preferred by the frontend once the
  * ***REMOVED***inspection_completed***REMOVED*** SSE event (which carries the inspectionId) arrives.
  */
-router.get("/inspection/:inspectionId", requireAuth, (req, res) => {
+router.get("/inspection/:inspectionId", requireAuth, async (req, res) => {
   const inspectionId = String(req.params.inspectionId ?? "");
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(inspectionId)) {
     return res.status(400).json({ error: "Invalid inspection ID." });
   }
-  const db = getDb();
-  const inspection = db.prepare(
-    "SELECT * FROM drone_inspections WHERE id = ?"
-  ).get(inspectionId) as any;
+  const inspection = await dbQueryOne<any>(
+    "SELECT * FROM drone_inspections WHERE id = $1",
+    [inspectionId]
+  );
   if (!inspection) {
     return res.status(404).json({ error: "Inspection not found" });
   }
-  return res.json(buildScenarioStatus(db, inspection, inspectionId));
+  return res.json(await buildScenarioStatus(inspection, inspectionId));
 });
 
 export default router;

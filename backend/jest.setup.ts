@@ -67,6 +67,21 @@ console.log = (...args: Parameters<typeof console.log>) => {
  * when absent so an explicit DEEPSEA_DATA_DIR (CI, a debugging session) still
  * wins.
  */
+// ── PostgreSQL test-schema isolation (when DATABASE_URL / PGHOST is set) ─────
+if (process.env.DATABASE_URL?.trim() || process.env.PGHOST?.trim()) {
+  const explicitSchema = process.env.PG_TEST_SCHEMA?.trim();
+  if (explicitSchema && explicitSchema.toLowerCase() === "public" && process.env.ALLOW_TEST_ON_REAL_DB !== "1") {
+    throw new Error(
+      "[jest.setup] FAIL-CLOSED: Refusing to run tests against PostgreSQL 'public' schema. " ***REMOVED***
+      "Unset PG_TEST_SCHEMA to auto-allocate an isolated deepsea_jest_* schema."
+    );
+  }
+  if (!explicitSchema) {
+    const workerId = process.env.JEST_WORKER_ID || "1";
+    process.env.PG_TEST_SCHEMA = ***REMOVED***deepsea_jest_w${workerId}_${process.pid}***REMOVED***;
+  }
+}
+
 // ── Canonical real-DB path (resolve symlinks so they can't bypass the guard) ──
 const _realDataDir = (() => {
   const candidate = path.resolve(__dirname, "..", ".data");

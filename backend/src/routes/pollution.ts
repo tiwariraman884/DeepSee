@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getDb } from "../db";
+import { dbQuery, dbQueryOne } from "../db/adapter";
 import { execFile } from "child_process";
 import path from "path";
 import { getPythonBin } from "../lib/python";
@@ -23,7 +23,7 @@ function severityRange(query: string): { min: number; max: number } | null {
   return null;
 }
 
-router.get("/", requireAuth, (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   const type = req.query.type as string;
   const severity = req.query.severity as string;
   const region = req.query.region as string;
@@ -32,36 +32,36 @@ router.get("/", requireAuth, (req, res) => {
 
   let query = ***REMOVED***SELECT * FROM pollution_events WHERE 1=1***REMOVED***;
   const params: any[] = [];
+  let idx = 1;
 
   if (type && type !== "all") {
     if (!VALID_TYPES.includes(type)) return res.status(400).json({ error: "Invalid pollution type" });
-    query ***REMOVED***= ***REMOVED*** AND type = ?***REMOVED***;
+    query ***REMOVED***= ***REMOVED*** AND type = $${idx***REMOVED******REMOVED***}***REMOVED***;
     params.push(type);
   }
 
   if (severity && severity !== "all") {
     const range = severityRange(severity);
     if (!range) return res.status(400).json({ error: "Invalid severity" });
-    query ***REMOVED***= ***REMOVED*** AND severity >= ? AND severity <= ?***REMOVED***;
+    query ***REMOVED***= ***REMOVED*** AND severity >= $${idx***REMOVED******REMOVED***} AND severity <= $${idx***REMOVED******REMOVED***}***REMOVED***;
     params.push(range.min, range.max);
   }
 
   if (region && region !== "all") {
-    query ***REMOVED***= ***REMOVED*** AND region = ?***REMOVED***;
+    query ***REMOVED***= ***REMOVED*** AND region = $${idx***REMOVED******REMOVED***}***REMOVED***;
     params.push(region);
   }
 
   if (status && status !== "all") {
-    query ***REMOVED***= ***REMOVED*** AND status = ?***REMOVED***;
+    query ***REMOVED***= ***REMOVED*** AND status = $${idx***REMOVED******REMOVED***}***REMOVED***;
     params.push(status);
   }
 
-  query ***REMOVED***= ***REMOVED*** ORDER BY detected_at DESC LIMIT ?***REMOVED***;
+  query ***REMOVED***= ***REMOVED*** ORDER BY detected_at DESC LIMIT $${idx***REMOVED******REMOVED***}***REMOVED***;
   params.push(limit);
 
   try {
-    const db = getDb();
-    const rows = db.prepare(query).all(...params) as any[];
+    const rows = await dbQuery<any>(query, params);
     const mapped = rows.map((r) => ({
       id: r.id, name: r.name, type: r.type,
       latitude: r.latitude, longitude: r.longitude,
@@ -75,10 +75,9 @@ router.get("/", requireAuth, (req, res) => {
   }
 });
 
-router.get("/:id", requireAuth, (req, res) => {
+router.get("/:id", requireAuth, async (req, res) => {
   try {
-    const db = getDb();
-    const row = db.prepare("SELECT * FROM pollution_events WHERE id = ?").get(req.params.id) as any;
+    const row = await dbQueryOne<any>("SELECT * FROM pollution_events WHERE id = $1", [req.params.id]);
     if (!row) return res.status(404).json({ error: "Not found" });
     const mapped = {
       id: row.id, name: row.name, type: row.type,
