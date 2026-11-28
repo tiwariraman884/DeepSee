@@ -26,7 +26,7 @@ let _db: any = null;
  * The override is honoured only when explicitly set, so a stale environment
  * variable can never silently redirect a production server.
  */
-function resolveDataDir(): string {
+export function resolveDataDir(): string {
   const override = process.env.DEEPSEA_DATA_DIR?.trim();
   if (override) return path.isAbsolute(override) ? override : path.resolve(process.cwd(), override);
   return path.join(process.cwd(), "..", ".data");
@@ -46,6 +46,8 @@ export function getDb(): any {
   try {
     const { DatabaseSync } = require("node:sqlite");
     const rawDb = new DatabaseSync(DB_PATH);
+    // Must precede journal_mode/table creation so new DBs enable incremental vacuum.
+    rawDb.exec("PRAGMA auto_vacuum = INCREMENTAL");
     rawDb.exec("PRAGMA journal_mode = WAL");
     rawDb.exec("PRAGMA foreign_keys = ON");
     rawDb.pragma = (str: string) => rawDb.exec(***REMOVED***PRAGMA ${str}***REMOVED***);
@@ -53,6 +55,7 @@ export function getDb(): any {
   } catch {
     const Database = require("better-sqlite3");
     _db = new Database(DB_PATH);
+    _db.pragma("auto_vacuum = INCREMENTAL");
     _db.pragma("journal_mode = WAL");
     _db.pragma("foreign_keys = ON");
   }
@@ -340,6 +343,45 @@ function runMigrations(db: any): void {
   // visits, no sort).
   try { db.exec("DROP INDEX IF EXISTS idx_sr_sensor_time"); } catch { /* ignore */ }
   try { db.exec("CREATE INDEX IF NOT EXISTS idx_sr_sensor_time_cov ON sensor_readings(sensor_id, recorded_at, source, device_id)"); } catch { /* exists */ }
+
+  // ── Gate C (CIRM-06): Durable Ingestion Idempotency ────────────────────────
+  try { db.exec("ALTER TABLE sensor_readings ADD COLUMN reading_id TEXT"); } catch { /* exists */ }
+  try { db.exec("ALTER TABLE sensor_readings ADD COLUMN payload_hash TEXT"); } catch { /* exists */ }
+  try {
+    db.exec(***REMOVED***
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_sr_scope_reading
+        ON sensor_readings(COALESCE(device_id, sensor_id), reading_id)
+        WHERE reading_id IS NOT NULL
+    ***REMOVED***);
+  } catch { /* exists */ }
+
+  db.exec(***REMOVED***
+    CREATE TABLE IF NOT EXISTS ingestion_records (
+      scope_id      TEXT NOT NULL,
+      reading_id    TEXT NOT NULL,
+      sensor_id     TEXT NOT NULL,
+      payload_hash  TEXT NOT NULL,
+      status        TEXT NOT NULL DEFAULT 'queued',
+      ml_ready      INTEGER NOT NULL DEFAULT 0,
+      source        TEXT,
+      response_json TEXT,
+      created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (scope_id, reading_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ingestion_records_created
+      ON ingestion_records(created_at);
+
+    -- ── Gate C (CIRM-07): Replay-Resistant Device Nonces ───────────────────
+    CREATE TABLE IF NOT EXISTS device_nonces (
+      device_id   TEXT NOT NULL,
+      nonce       TEXT NOT NULL,
+      created_at  INTEGER NOT NULL,
+      expires_at  INTEGER NOT NULL,
+      PRIMARY KEY (device_id, nonce)
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_nonces_expires
+      ON device_nonces(expires_at);
+  ***REMOVED***);
 
   // ── First hardware device registration (Phase 6A) ──────────────────────────
   // INSERT OR IGNORE so re-runs and existing databases are untouched.

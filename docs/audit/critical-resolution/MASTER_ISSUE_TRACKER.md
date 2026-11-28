@@ -1,51 +1,17 @@
 # MASTER ISSUE TRACKER — DeepSea Guardian CIRM
 
-## Mission Overview
-All Phase 8***REMOVED*** development is on HOLD. Sole mission: resolve ten critical issues across Gates A–E.
+## Strategic Mode: SOFTWARE-FIRST (Stage I)
 
-## Gate A — Repository and Security Safety (IN PROGRESS)
-
-| Issue | Title | Status | Root Cause | Blocker |
-|-------|-------|--------|------------|---------|
-| CIRM-01 | Review uncommitted changes | IN PROGRESS | 56 modified files, 12 untracked; credential in .env | None |
-| CIRM-02 | Verify concurrent commit integration | IN PROGRESS | c2b1315 is HEAD merge; stabilization changes uncommitted on top | None |
-| CIRM-03 | Resolve exposed administrator credential | BLOCKED | Plaintext ADMIN_PASSWORD in .env (***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED***); historical credential in git history (4bad035, 8ca2d32, 1d84505) | **User approval required for credential rotation** |
-
-## Gate B — Runtime Reliability (NOT STARTED)
-
-| Issue | Title | Status | Blocker |
-|-------|-------|--------|---------|
-| CIRM-04 | Docker image build and startup | NOT RUN | Docker daemon unavailable |
-| CIRM-05 | Complete runtime end-to-end validation | NOT RUN | Depends on CIRM-04 |
-
-## Gate C — Ingestion Security and Data Integrity (NOT STARTED)
-
-| Issue | Title | Status | Blocker |
-|-------|-------|--------|---------|
-| CIRM-06 | Implement ingestion idempotency | NOT RUN | Depends on CIRM-05 |
-| CIRM-07 | Implement replay attack protection | NOT RUN | Depends on CIRM-06 |
-
-## Gate D — Public Deployment (NOT STARTED)
-
-| Issue | Title | Status | Blocker |
-|-------|-------|--------|---------|
-| CIRM-08 | Verify public deployment | NOT RUN | Requires user approval for paid resources |
-
-## Gate E — Physical and Scientific Validation (NOT STARTED)
-
-| Issue | Title | Status | Blocker |
-|-------|-------|--------|---------|
-| CIRM-09 | Physical hardware validation | NOT RUN | No hardware available; requires user participation |
-| CIRM-10 | Real-world scientific ML validation | NOT RUN | No real-world data available |
-
-## Final Verification Gate (NOT STARTED)
-
-All checks: NOT RUN
-
-## Credential Incident — Immediate Actions Required
-
-1. **Rotate ADMIN_PASSWORD** — currently ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED*** in ***REMOVED***.env***REMOVED*** (gitignored, active)
-2. **Rotate AUTH_SECRET** — currently ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED*** in ***REMOVED***.env***REMOVED*** (gitignored, active)
-3. **Historical exposure** — plaintext admin password in git history at commits 4bad035, 8ca2d32, 1d84505 (removed from working tree in df549a2)
-4. **Do NOT rewrite history** without explicit user approval
-5. **Do NOT commit or push** without user approval
+| Issue | Title | Status | Notes / Blocker |
+|---|---|---|---|
+| CIRM-01 | Repository change review | ***REMOVED***PASS***REMOVED*** | Working tree reviewed; stabilization ***REMOVED*** B3/B4/B5 ***REMOVED*** Docker fixes verified |
+| CIRM-02 | Remote integration verification | ***REMOVED***PASS***REMOVED*** | ***REMOVED***origin/main***REMOVED*** (***REMOVED***18ddf83***REMOVED***) is an ancestor of ***REMOVED***fix/critical-stabilization***REMOVED*** (0 behind, 2 local commits ahead) |
+| CIRM-03 | Credential incident remediation | ***REMOVED***AWAITING_USER_APPROVAL***REMOVED*** | Local ***REMOVED***.env***REMOVED***, ***REMOVED***frontend/.env.local***REMOVED***, ***REMOVED***.data/deepsea.db***REMOVED*** rotated; docs redacted; ***REMOVED***secret-scan.js***REMOVED*** ***REMOVED*** pre-commit ***REMOVED*** CI added; ***REMOVED***isolated.clone/***REMOVED*** history scan clean (***REMOVED***0***REMOVED*** findings). External host rotation & optional scoped remote history push await owner approval. |
+| CIRM-04 | Docker image build and runtime | ***REMOVED***PASS***REMOVED*** | Fixed Python 3.11 markers in ***REMOVED***ml/requirements.txt***REMOVED***, ***REMOVED***backend/scripts/***REMOVED*** copy & ***REMOVED***node:22-bookworm***REMOVED*** in ***REMOVED***backend/Dockerfile***REMOVED***, ***REMOVED***python3 make g***REMOVED******REMOVED******REMOVED*** in ***REMOVED***frontend/Dockerfile***REMOVED***, ***REMOVED***ESP32_DEVICE_KEYS***REMOVED*** in ***REMOVED***docker-compose.yml***REMOVED***. Both containers healthy, restart-persistent, ops sidecar ***REMOVED***exit 0***REMOVED***. |
+| CIRM-05 | Runtime E2E verification (virtual devices) | ***REMOVED***PASS***REMOVED*** | Authenticated ***REMOVED***esp32_001***REMOVED*** (***REMOVED***hardware_test***REMOVED***) -> ML inference -> alert -> drone dispatch -> inspection handoff -> SSE -> frontend proxy ***REMOVED***200***REMOVED***, plus failure scenarios (***REMOVED***401***REMOVED***/***REMOVED***403***REMOVED***/***REMOVED***400***REMOVED***/***REMOVED***202***REMOVED*** partial). |
+| CIRM-06 | Durable ingestion idempotency | ***REMOVED***PASS***REMOVED*** | ***REMOVED***readingId***REMOVED*** / ***REMOVED***X-Idempotency-Key***REMOVED***, ***REMOVED***ingestion_records***REMOVED*** table, partial unique index ***REMOVED***idx_sr_scope_reading***REMOVED***, ***REMOVED***409 IDEMPOTENCY_CONFLICT***REMOVED*** on payload mismatch, ***REMOVED***200 idempotent:true***REMOVED*** on retry; verified by ***REMOVED***ingestIdempotency.test.ts***REMOVED***. |
+| CIRM-07 | Replay protection & signed device contracts | ***REMOVED***PASS***REMOVED*** | Protocol v2 HMAC-SHA256 over canonical method/path/timestamp/nonce/bodyHash, ±120s window, atomic ***REMOVED***device_nonces***REMOVED*** table, ***REMOVED***DEVICE_AUTH_REQUIRE_SIGNED***REMOVED*** strict mode, updated ***REMOVED***simulate_live_data.py***REMOVED***; verified by ***REMOVED***deviceReplayAuth.test.ts***REMOVED***. |
+| CIRM-08 | Secure public software deployment | ***REMOVED***NOT_RUN***REMOVED*** | Gate D — awaiting authorization / infrastructure approval |
+| CIRM-10A | Available-data scientific evaluation | ***REMOVED***PENDING***REMOVED*** | Stage I software-first evaluation |
+| CIRM-09 | Physical hardware validation (ESP32 / sensors) | ***REMOVED***DEFERRED_TO_HARDWARE_STAGE***REMOVED*** | Deferred to Stage II |
+| CIRM-10B | Physical and field scientific validation | ***REMOVED***DEFERRED_TO_FIELD_VALIDATION***REMOVED*** | Deferred to Stage III |

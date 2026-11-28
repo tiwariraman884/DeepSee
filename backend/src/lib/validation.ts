@@ -18,6 +18,7 @@ export const sensorPredictSchema = z.object({
 export const sensorIngestSchema = z.object({
   sensorId: z.string().min(1).max(100),
   sensorName: z.string().min(1).max(200).optional(),
+  readingId: z.string().min(1).max(128).regex(/^[A-Za-z0-9._:-]***REMOVED***$/).optional(),
   temperature: z.number().min(-5).max(50).optional(),
   ph: z.number().min(0).max(14).optional(),
   salinity: z.number().min(0).max(50).optional(),

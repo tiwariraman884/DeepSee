@@ -151,8 +151,8 @@ export class SensorConsumer {
     try {
       const db = getDb();
       db.prepare(
-        ***REMOVED***INSERT INTO sensor_readings (sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at, source, device_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
+        ***REMOVED***INSERT INTO sensor_readings (sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at, source, device_id, reading_id, payload_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)***REMOVED***
       ).run(
         reading.sensorId,
         reading.ph ?? null,
@@ -162,8 +162,19 @@ export class SensorConsumer {
         reading.turbidity ?? null,
         reading.timestamp,
         reading.source ?? null,
-        reading.deviceId ?? null
+        reading.deviceId ?? null,
+        reading.readingId ?? null,
+        reading.payloadHash ?? null
       );
+
+      if (reading.readingId) {
+        try {
+          const scopeId = reading.deviceId ?? reading.sensorId;
+          db.prepare(
+            "UPDATE ingestion_records SET status = 'persisted' WHERE scope_id = ? AND reading_id = ?"
+          ).run(scopeId, reading.readingId);
+        } catch { /* non-fatal */ }
+      }
 
       db.prepare(
         ***REMOVED***UPDATE sensors SET last_reading_json = ?, updated_at = ? WHERE id = ?***REMOVED***
@@ -187,8 +198,9 @@ export class SensorConsumer {
         } catch { /* ignore */ }
       }
     } catch (dbErr: any) {
-      if (!dbErr.message?.includes("FOREIGN KEY")) {
-        console.error("[Pipeline] DB error:", dbErr.message);
+      const msg = dbErr?.message ?? "";
+      if (!msg.includes("FOREIGN KEY") && !msg.includes("idx_sr_scope_reading")) {
+        console.error("[Pipeline] DB error:", msg);
       }
     }
   }

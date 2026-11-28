@@ -44,6 +44,8 @@ export interface SensorReadingEvent {
    */
   source?: "simulated" | "hardware" | "hardware_test" | "manual";
   deviceId?: string;
+  readingId?: string;
+  payloadHash?: string;
 }
 
 export interface AnomalyEvent {

@@ -8,6 +8,7 @@
  *   GET  /api/sensors         → All sensors from DB
  */
 import { Router } from "express";
+import crypto from "crypto";
 import { getDb } from "../db";
 import { eventBus, TOPICS, SensorReadingEvent } from "../lib/eventBus";
 import { mlWorker } from "../lib/mlWorker";
@@ -140,7 +141,15 @@ function ingestAuth(req: any, res: any, next: any): void {
 }
 
 router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
-  const { sensorId, sensorName, ...readings } = req.body;
+  const { sensorId, sensorName, readingId: bodyReadingId, ...readings } = req.body;
+  const headerReadingId = String(req.headers["x-idempotency-key"] ?? "").trim() || undefined;
+  if (bodyReadingId && headerReadingId && bodyReadingId !== headerReadingId) {
+    return res.status(400).json({
+      error: "Conflicting readingId in body and X-Idempotency-Key header",
+      code: "READING_ID_MISMATCH",
+    });
+  }
+  const readingId = bodyReadingId ?? headerReadingId;
   const device = (req as any).device as { deviceId: string; sensorId: string } | undefined;
 
   // A device credential authorises exactly one sensor. Without this check an
@@ -165,27 +174,6 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
   // incomplete vectors are persisted as telemetry but never enter the model.
   const missing = missingMlFeatures(readings);
 
-  const event: SensorReadingEvent = {
-    sensorId,
-    sensorName: sensorName || sensorId,
-    temperature: readings.temperature,
-    ph: readings.ph,
-    salinity: readings.salinity,
-    oxygen: readings.oxygen,
-    turbidity: readings.turbidity,
-    timestamp: new Date().toISOString(),
-    source,
-    ...(deviceId ? { deviceId } : {}),
-  };
-
-  if (device) {
-    console.log(***REMOVED***[Device] ESP32 ${deviceId} authenticated***REMOVED***);
-    console.log(
-      ***REMOVED***[Device] Telemetry received — temperature=${readings.temperature ?? "n/a"}°C***REMOVED*** ***REMOVED***
-      (missing.length > 0 ? " — ML status: waiting_for_features" : " — ML-ready vector")
-    );
-  }
-
   // Refuse to acknowledge data we cannot process.
   //
   // initSensorPipeline() runs only in src/server.ts. On an entrypoint that never
@@ -202,18 +190,105 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     });
   }
 
-  eventBus.publish<SensorReadingEvent>(TOPICS.SENSOR_READING, event);
+  // Canonical hash of the telemetry values for idempotency conflict detection
+  const payloadHash = crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify({
+        sensorId,
+        temperature: readings.temperature ?? null,
+        ph: readings.ph ?? null,
+        salinity: readings.salinity ?? null,
+        oxygen: readings.oxygen ?? null,
+        turbidity: readings.turbidity ?? null,
+      })
+    )
+    .digest("hex");
 
-  return res.status(202).json({
+  const nowIso = new Date().toISOString();
+  const responseBody = {
     status: "queued",
     message: "Sensor data queued for ML processing",
     sensorId,
     source,
     ...(deviceId ? { deviceId } : {}),
+    ...(readingId ? { readingId } : {}),
     mlReady: missing.length === 0,
     missingFeatures: missing,
-    timestamp: event.timestamp,
-  });
+    timestamp: nowIso,
+  };
+
+  // Durable idempotency check & atomic reservation (CIRM-06)
+  if (readingId) {
+    const scopeId = deviceId ?? sensorId;
+    const db = getDb();
+    try {
+      db.prepare(
+        ***REMOVED***INSERT INTO ingestion_records
+           (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, response_json)
+         VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)***REMOVED***
+      ).run(
+        scopeId,
+        readingId,
+        sensorId,
+        payloadHash,
+        missing.length === 0 ? 1 : 0,
+        source,
+        JSON.stringify(responseBody)
+      );
+    } catch (err: any) {
+      if (/UNIQUE|PRIMARY KEY|CONSTRAINT/i.test(err?.message ?? "")) {
+        const existing = db
+          .prepare(
+            "SELECT payload_hash, response_json, status FROM ingestion_records WHERE scope_id = ? AND reading_id = ?"
+          )
+          .get(scopeId, readingId) as any;
+
+        if (existing && existing.payload_hash !== payloadHash) {
+          return res.status(409).json({
+            error: "Idempotency conflict: readingId already used with a different payload",
+            code: "IDEMPOTENCY_CONFLICT",
+            readingId,
+          });
+        }
+
+        const cached = existing?.response_json ? JSON.parse(existing.response_json) : responseBody;
+        return res.status(200).json({
+          ...cached,
+          status: "duplicate",
+          idempotent: true,
+          persistedStatus: existing?.status ?? "queued",
+        });
+      }
+      return internalServerError(res, err, "Failed to record ingestion state");
+    }
+  }
+
+  const event: SensorReadingEvent = {
+    sensorId,
+    sensorName: sensorName || sensorId,
+    temperature: readings.temperature,
+    ph: readings.ph,
+    salinity: readings.salinity,
+    oxygen: readings.oxygen,
+    turbidity: readings.turbidity,
+    timestamp: nowIso,
+    source,
+    ...(deviceId ? { deviceId } : {}),
+    ...(readingId ? { readingId, payloadHash } : {}),
+  };
+
+  if (device) {
+    console.log(***REMOVED***[Device] ESP32 ${deviceId} authenticated***REMOVED***);
+    console.log(
+      ***REMOVED***[Device] Telemetry received — temperature=${readings.temperature ?? "n/a"}°C***REMOVED*** ***REMOVED***
+      (missing.length > 0 ? " — ML status: waiting_for_features" : " — ML-ready vector")
+    );
+  }
+
+  eventBus.publish<SensorReadingEvent>(TOPICS.SENSOR_READING, event);
+
+  return res.status(202).json(responseBody);
 });
 
 // ─── POST /api/sensors/diagnostics — device self-report (Phase 6B) ───────────

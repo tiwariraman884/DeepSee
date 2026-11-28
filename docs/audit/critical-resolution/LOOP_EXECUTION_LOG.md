@@ -128,3 +128,24 @@ Pre-migration backup verified:
 Full backend suite: ***REMOVED***npx jest --maxWorkers 1 --forceExit***REMOVED***  
 Target: ≥ 169 non-E2E tests ***REMOVED*** 1 E2E = 170 total (previous baseline).  
 Result: **PENDING** (task-497 running)
+
+---
+
+## 2026-11-28 — Gate C Execution (CIRM-06 & CIRM-07)
+
+### CIRM-06 — Durable Ingestion Idempotency
+- Added ***REMOVED***reading_id***REMOVED***, ***REMOVED***payload_hash***REMOVED***, partial unique index ***REMOVED***idx_sr_scope_reading***REMOVED***, and ***REMOVED***ingestion_records***REMOVED*** table in ***REMOVED***backend/src/db/index.ts***REMOVED***.
+- Added ***REMOVED***readingId***REMOVED*** to ***REMOVED***sensorIngestSchema***REMOVED*** (***REMOVED***backend/src/lib/validation.ts***REMOVED***) and ***REMOVED***SensorReadingEvent***REMOVED*** (***REMOVED***backend/src/lib/eventBus.ts***REMOVED***).
+- Implemented atomic ***REMOVED***ingestion_records***REMOVED*** reservation, payload-hash conflict detection (***REMOVED***409 IDEMPOTENCY_CONFLICT***REMOVED***), and deterministic duplicate response (***REMOVED***200 idempotent: true***REMOVED***) in ***REMOVED***backend/src/routes/sensors.ts***REMOVED***.
+- Updated ***REMOVED***SensorConsumer.persistReading***REMOVED*** (***REMOVED***backend/src/lib/pipeline/sensorConsumer.ts***REMOVED***) to store ***REMOVED***reading_id***REMOVED***/***REMOVED***payload_hash***REMOVED*** and mark ***REMOVED***ingestion_records.status = 'persisted'***REMOVED***.
+
+### CIRM-07 — Replay-Resistant Device Authentication (Protocol v2)
+- Added ***REMOVED***rawBody***REMOVED*** capture in ***REMOVED***backend/src/app.ts***REMOVED***.
+- Implemented Protocol v2 HMAC-SHA256 verification (***REMOVED***X-Device-Protocol***REMOVED***, ***REMOVED***X-Device-Timestamp***REMOVED***, ***REMOVED***X-Device-Nonce***REMOVED***, ***REMOVED***X-Device-Signature***REMOVED***), configurable ±120s freshness window (***REMOVED***DEVICE_AUTH_WINDOW_SECONDS***REMOVED***), ***REMOVED***crypto.timingSafeEqual***REMOVED***, and atomic SQLite ***REMOVED***device_nonces***REMOVED*** reservation in ***REMOVED***backend/src/lib/deviceAuth.ts***REMOVED***.
+- Added ***REMOVED***DEVICE_AUTH_REQUIRE_SIGNED=true***REMOVED*** strict mode while preserving v1 compatibility when unset.
+- Updated ***REMOVED***ml/simulate_live_data.py***REMOVED*** to emit ***REMOVED***readingId***REMOVED*** (***REMOVED***sim-<uuid4>***REMOVED***) and sign requests with Protocol v2 when device secret is configured.
+
+### Verification Evidence
+- ***REMOVED***backend***REMOVED***: ***REMOVED***npx tsc --noEmit***REMOVED*** exit ***REMOVED***0***REMOVED***.
+- Focused Gate C suites (***REMOVED***ingestIdempotency.test.ts***REMOVED***, ***REMOVED***deviceReplayAuth.test.ts***REMOVED***, ***REMOVED***deviceIngest.test.ts***REMOVED***): **3/3 suites, 25/25 tests passed**.
+- Secret scan (***REMOVED***node scripts/secret-scan.js --working-tree***REMOVED***): exit ***REMOVED***0***REMOVED*** (0 findings).

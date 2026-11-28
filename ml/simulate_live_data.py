@@ -19,14 +19,21 @@ import time
 import random
 import datetime
 import sys
+import os
+import uuid
+import hmac
+import hashlib
 import urllib.request
 import urllib.error
+import urllib.parse
 
 # ─── Config ────────────────────────────────────────────────────────────────────
-DB_PATH      = r"backend\.data\deepsea.db"
-INGEST_URL   = "http://localhost:5000/api/sensors/ingest"
-TICK_INTERVAL = 15     # seconds between readings
-ANOMALY_CHANCE = 0.05  # 5% chance per tick
+DB_PATH        = r"backend\.data\deepsea.db"
+INGEST_URL     = os.environ.get("DEEPSEA_INGEST_URL", "http://localhost:5000/api/sensors/ingest")
+DEVICE_ID      = os.environ.get("DEEPSEA_DEVICE_ID", "esp32_001")
+DEVICE_SECRET  = os.environ.get("DEEPSEA_DEVICE_SECRET") or os.environ.get("ESP32_DEVICE_KEY", "")
+TICK_INTERVAL  = 15     # seconds between readings
+ANOMALY_CHANCE = 0.05   # 5% chance per tick
 
 # ─── Helpers ───────────────────────────────────────────────────────────────────
 def get_conn():
@@ -37,18 +44,41 @@ def get_conn():
 def drift(val, spread, lo, hi):
     return round(max(lo, min(hi, val ***REMOVED*** random.uniform(-spread, spread))), 2)
 
+def sign_v2_headers(url: str, body_bytes: bytes) -> dict:
+    """Build Protocol v2 HMAC-SHA256 headers when DEVICE_SECRET is configured."""
+    headers = {"Content-Type": "application/json"}
+    if not DEVICE_SECRET:
+        return headers
+    ts = str(int(time.time()))
+    nonce = str(uuid.uuid4())
+    path = urllib.parse.urlsplit(url).path or "/api/sensors/ingest"
+    body_sha = hashlib.sha256(body_bytes).hexdigest()
+    canonical = "\n".join(["v2", "POST", path, ts, nonce, body_sha])
+    sig = hmac.new(DEVICE_SECRET.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+    headers.update({
+        "X-Device-Id": DEVICE_ID,
+        "X-Device-Protocol": "v2",
+        "X-Device-Timestamp": ts,
+        "X-Device-Nonce": nonce,
+        "X-Device-Signature": sig,
+        "X-Device-Mode": "test",
+    })
+    return headers
+
 def post_to_pipeline(payload: dict) -> bool:
-    """POST sensor reading to EventBus pipeline via HTTP."""
+    """POST sensor reading to EventBus pipeline via HTTP (with readingId & v2 signing if configured)."""
     try:
+        if "readingId" not in payload:
+            payload["readingId"] = f"sim-{uuid.uuid4()}"
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             INGEST_URL,
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers=sign_v2_headers(INGEST_URL, data),
             method="POST"
         )
         with urllib.request.urlopen(req, timeout=2) as resp:
-            return resp.status == 202
+            return resp.status in (200, 202)
     except Exception:
         return False
 

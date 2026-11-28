@@ -80,7 +80,12 @@ export function createApp() {
   // Same-origin: the frontend is served from the same domain and proxies /api here.
   const allowedOrigin = process.env.CORS_ORIGIN || "http://localhost:3000";
   app.use(cors({ origin: allowedOrigin, credentials: true }));
-  app.use(express.json({ limit: "10mb" }));
+  app.use(express.json({
+    limit: "10mb",
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }));
   app.use(cookieParser());
   app.use(express.static(path.join(__dirname, "../public")));
 
@@ -150,21 +155,27 @@ export function createApp() {
     const { mlWorker } = require("./lib/mlWorker");
     const { isSensorPipelineActive } = require("./lib/sensorPipeline");
 
+    const { checkStorageHealth } = require("./lib/storageHealth");
+    const { resolveDataDir } = require("./db");
     let dbOk = false;
     let dbLatencyMs: number | null = null;
     let dbError: string | null = null;
+    let dbInstance: any = null;
     try {
       const { getDb } = require("./db");
+      dbInstance = getDb();
       const t0 = process.hrtime.bigint();
-      getDb().prepare("SELECT 1 AS ok").get();
+      dbInstance.prepare("SELECT 1 AS ok").get();
       dbLatencyMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6 * 100) / 100;
       dbOk = true;
     } catch (err: any) {
       dbError = err?.message ?? "database unavailable";
     }
+    const storage = checkStorageHealth(resolveDataDir(), dbInstance);
 
     return {
       database: { ok: dbOk, latencyMs: dbLatencyMs, ...(dbError ? { error: dbError } : {}) },
+      storage,
       ml: {
         ok: mlWorker.isReady(),
         state: mlWorker.getLifecycleState(),
@@ -193,7 +204,7 @@ export function createApp() {
 
   app.get("/api/ready", (_req, res) => {
     const checks = componentChecks();
-    const ready = checks.database.ok && checks.ml.ok;
+    const ready = checks.database.ok && checks.ml.ok && checks.storage.ok;
     res.status(ready ? 200 : 503).json({
       status: ready ? "ready" : "not_ready",
       uptime: process.uptime(),
