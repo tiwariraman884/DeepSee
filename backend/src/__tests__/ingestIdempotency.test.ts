@@ -19,6 +19,7 @@ process.env.ESP32_DEVICE_KEYS = "esp32_001:test-device-secret";
 import sensorsRoutes from "../routes/sensors";
 import {
   initSensorPipeline,
+  recoverQueuedIngestions,
   resetSensorPipelineForTests,
   shutdownSensorPipelineForTests,
 } from "../lib/sensorPipeline";
@@ -184,5 +185,84 @@ describe("CIRM-06: Durable Ingestion Idempotency", () => {
          VALUES (?, 22.0, ?, 'hardware', ?, ?)***REMOVED***
       ).run(DEVICE.id, now, DEVICE.id, rid)
     ).toThrow(/UNIQUE|CONSTRAINT/i);
+  });
+
+  it("GC-08: concurrent duplicate anomaly submissions produce only 1 reading, 1 alert, and at most 1 mission", async () => {
+    const db = getDb();
+    db.prepare("UPDATE drones SET status = 'idle', battery = 100").run();
+
+    const readingId = ***REMOVED***rd-conc-${crypto.randomUUID()}***REMOVED***;
+    const readingsBefore = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
+    const alertsBefore = (db.prepare("SELECT COUNT(*) c FROM alerts").get() as any).c;
+    const inspBefore = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    expect(readingsBefore).toBe(0);
+
+    const payload = {
+      sensorId: DEVICE.id,
+      readingId,
+      temperature: 3.1,
+      ph: 5.8,
+      salinity: 34.5,
+      oxygen: 1.5,
+      turbidity: 18.0,
+    };
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => signedPost(payload))
+    );
+
+    const queuedCount = responses.filter((r) => r.status === 202).length;
+    const dupCount = responses.filter((r) => r.status === 200 && r.body.idempotent === true).length;
+    expect(queuedCount).toBe(1);
+    expect(dupCount).toBe(4);
+
+    // Wait for async ML ***REMOVED*** dispatch pipeline
+    await new Promise((r) => setTimeout(r, 2500));
+
+    const readingsAfter = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
+    const alertsAfter = (db.prepare("SELECT COUNT(*) c FROM alerts").get() as any).c;
+    const inspAfter = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+
+    expect(readingsAfter).toBe(1);
+    expect(alertsAfter - alertsBefore).toBeLessThanOrEqual(2); // 1 from consumer ***REMOVED*** up to 1 from dispatcher, never 5x
+    expect(inspAfter - inspBefore).toBe(1);
+  }, 20000);
+
+  it("GC-09: recovers interrupted queued reading on pipeline restart without silent loss or duplicate side effects", async () => {
+    const db = getDb();
+    const readingId = ***REMOVED***rd-rec-${crypto.randomUUID()}***REMOVED***;
+    const nowIso = new Date().toISOString();
+    const eventPayload = {
+      sensorId: DEVICE.id,
+      sensorName: "DeepSea ESP32 Station 001",
+      temperature: 26.8,
+      timestamp: nowIso,
+      source: "hardware",
+      deviceId: DEVICE.id,
+      readingId,
+      payloadHash: "test-hash",
+    };
+
+    // Simulate crash right after POST /ingest wrote ingestion_records('queued') before consumer persisted
+    db.prepare(
+      ***REMOVED***INSERT INTO ingestion_records (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, payload_json, response_json)
+       VALUES (?, ?, ?, 'test-hash', 'queued', 0, 'hardware', ?, '{}')***REMOVED***
+    ).run(DEVICE.id, readingId, DEVICE.id, JSON.stringify(eventPayload));
+
+    // Restart pipeline → recoverQueuedIngestions() runs
+    shutdownSensorPipelineForTests();
+    initSensorPipeline();
+    await new Promise((r) => setTimeout(r, 400));
+
+    const rowsAfterFirst = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
+    const recAfterFirst = db.prepare("SELECT status FROM ingestion_records WHERE scope_id = ? AND reading_id = ?").get(DEVICE.id, readingId) as any;
+    expect(rowsAfterFirst).toBe(1);
+    expect(recAfterFirst.status).toBe("persisted");
+
+    // Calling recovery again is a no-op (no duplicate row)
+    const replayed = recoverQueuedIngestions();
+    expect(replayed).toBe(0);
+    const rowsAfterSecond = (db.prepare("SELECT COUNT(*) c FROM sensor_readings WHERE reading_id = ?").get(readingId) as any).c;
+    expect(rowsAfterSecond).toBe(1);
   });
 });

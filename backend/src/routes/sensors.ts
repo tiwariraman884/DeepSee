@@ -218,6 +218,20 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     timestamp: nowIso,
   };
 
+  const event: SensorReadingEvent = {
+    sensorId,
+    sensorName: sensorName || sensorId,
+    temperature: readings.temperature,
+    ph: readings.ph,
+    salinity: readings.salinity,
+    oxygen: readings.oxygen,
+    turbidity: readings.turbidity,
+    timestamp: nowIso,
+    source,
+    ...(deviceId ? { deviceId } : {}),
+    ...(readingId ? { readingId, payloadHash } : {}),
+  };
+
   // Durable idempotency check & atomic reservation (CIRM-06)
   if (readingId) {
     const scopeId = deviceId ?? sensorId;
@@ -225,8 +239,8 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
     try {
       db.prepare(
         ***REMOVED***INSERT INTO ingestion_records
-           (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, response_json)
-         VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)***REMOVED***
+           (scope_id, reading_id, sensor_id, payload_hash, status, ml_ready, source, payload_json, response_json)
+         VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)***REMOVED***
       ).run(
         scopeId,
         readingId,
@@ -234,6 +248,7 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
         payloadHash,
         missing.length === 0 ? 1 : 0,
         source,
+        JSON.stringify(event),
         JSON.stringify(responseBody)
       );
     } catch (err: any) {
@@ -263,20 +278,6 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), (req, res) => {
       return internalServerError(res, err, "Failed to record ingestion state");
     }
   }
-
-  const event: SensorReadingEvent = {
-    sensorId,
-    sensorName: sensorName || sensorId,
-    temperature: readings.temperature,
-    ph: readings.ph,
-    salinity: readings.salinity,
-    oxygen: readings.oxygen,
-    turbidity: readings.turbidity,
-    timestamp: nowIso,
-    source,
-    ...(deviceId ? { deviceId } : {}),
-    ...(readingId ? { readingId, payloadHash } : {}),
-  };
 
   if (device) {
     console.log(***REMOVED***[Device] ESP32 ${deviceId} authenticated***REMOVED***);

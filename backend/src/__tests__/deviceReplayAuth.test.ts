@@ -174,4 +174,79 @@ describe("CIRM-07: Replay-Resistant Device Authentication (Protocol v2)", () => 
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("SIGNED_AUTH_REQUIRED");
   });
+
+  it("GC-10: NODE_ENV=production rejects unsigned v1 X-Device-Key by default", async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const res = await request(app)
+        .post("/api/sensors/ingest")
+        .set({
+          "X-Device-Id": DEVICE.id,
+          "X-Device-Key": DEVICE.secret,
+        })
+        .send({ sensorId: DEVICE.id, temperature: 25.4 });
+
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe("SIGNED_AUTH_REQUIRED");
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
+
+  it("GC-07: replay protection and idempotency persist across simulated backend restart", async () => {
+    const nonce = ***REMOVED***restart-nonce-${crypto.randomUUID()}***REMOVED***;
+    const readingId = ***REMOVED***restart-rid-${crypto.randomUUID()}***REMOVED***;
+    const body = JSON.stringify({ sensorId: DEVICE.id, readingId, temperature: 24.9 });
+    const headers = signDeviceRequest({
+      deviceId: DEVICE.id,
+      secret: DEVICE.secret,
+      method: "POST",
+      path: "/api/sensors/ingest",
+      body,
+      nonce,
+    });
+
+    const res1 = await request(app)
+      .post("/api/sensors/ingest")
+      .set({ ...headers, "Content-Type": "application/json" })
+      .send(body);
+    expect(res1.status).toBe(202);
+
+    // Simulate backend restart: fresh Express app instance & pipeline restart against same SQLite DB
+    shutdownSensorPipelineForTests();
+    initSensorPipeline();
+    const restartedApp = express();
+    restartedApp.use(
+      express.json({
+        verify: (req: any, _res, buf) => {
+          req.rawBody = buf;
+        },
+      })
+    );
+    restartedApp.use("/api/sensors", sensorsRoutes);
+
+    // Reusing same nonce after restart must still be rejected
+    const replayRes = await request(restartedApp)
+      .post("/api/sensors/ingest")
+      .set({ ...headers, "Content-Type": "application/json" })
+      .send(body);
+    expect(replayRes.status).toBe(403);
+    expect(replayRes.body.code).toBe("REPLAY_DETECTED");
+
+    // Retrying same readingId with a fresh nonce after restart must still return idempotent 200
+    const freshHeaders = signDeviceRequest({
+      deviceId: DEVICE.id,
+      secret: DEVICE.secret,
+      method: "POST",
+      path: "/api/sensors/ingest",
+      body,
+    });
+    const retryRes = await request(restartedApp)
+      .post("/api/sensors/ingest")
+      .set({ ...freshHeaders, "Content-Type": "application/json" })
+      .send(body);
+    expect(retryRes.status).toBe(200);
+    expect(retryRes.body.idempotent).toBe(true);
+  });
 });

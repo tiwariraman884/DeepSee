@@ -38,6 +38,9 @@ services:
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
       # SQLite lives on the named volume below, not inside the image layer.
       - DEEPSEA_DATA_DIR=/app/.data
+      - ESP32_DEVICE_KEYS=${ESP32_DEVICE_KEYS:-}
+      - ESP32_DEVICE_KEY=${ESP32_DEVICE_KEY:-}
+      - DEVICE_AUTH_REQUIRE_SIGNED=${DEVICE_AUTH_REQUIRE_SIGNED:-true}
     volumes:
       # Persistent telemetry, alerts, missions and inspection history. Without
       # this every ***REMOVED***docker compose down***REMOVED*** destroyed the database.
@@ -84,6 +87,31 @@ services:
         # a health condition.
         condition: service_healthy
     restart: unless-stopped
+
+  # Nightly DB maintenance (backup, retention prune, incremental vacuum).
+  # Run manually or via host cron:
+  #   docker compose --profile ops run --rm maintenance
+  maintenance:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - DEEPSEA_DATA_DIR=/app/.data
+    volumes:
+      - backend-data:/app/.data
+    command:
+      - node
+      - /app/scripts/db-maintenance.js
+      - --backup
+      - /app/.data/backups
+      - --backup-retain
+      - --prune-readings
+      - "90"
+      - --incremental-vacuum
+    profiles: ["ops"]
 
 volumes:
   backend-data:

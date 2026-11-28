@@ -364,6 +364,7 @@ function runMigrations(db: any): void {
       status        TEXT NOT NULL DEFAULT 'queued',
       ml_ready      INTEGER NOT NULL DEFAULT 0,
       source        TEXT,
+      payload_json  TEXT,
       response_json TEXT,
       created_at    TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (scope_id, reading_id)
@@ -382,6 +383,7 @@ function runMigrations(db: any): void {
     CREATE INDEX IF NOT EXISTS idx_device_nonces_expires
       ON device_nonces(expires_at);
   ***REMOVED***);
+  try { db.exec("ALTER TABLE ingestion_records ADD COLUMN payload_json TEXT"); } catch { /* exists */ }
 
   // ── First hardware device registration (Phase 6A) ──────────────────────────
   // INSERT OR IGNORE so re-runs and existing databases are untouched.

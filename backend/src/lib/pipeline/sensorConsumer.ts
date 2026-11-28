@@ -94,7 +94,10 @@ export class SensorConsumer {
           recordPipelineLatency(totalMs);
 
           // Persist to SQLite
-          this.persistReading(reading);
+          const isNew = this.persistReading(reading);
+          if (!isNew) {
+            return;
+          }
 
           // Broadcast sensor update
           sseManager.broadcast("sensor_update", {
@@ -147,7 +150,7 @@ export class SensorConsumer {
     this.unsubscribe = null;
   }
 
-  private persistReading(reading: SensorReadingEvent): void {
+  private persistReading(reading: SensorReadingEvent): boolean {
     try {
       const db = getDb();
       db.prepare(
@@ -197,11 +200,24 @@ export class SensorConsumer {
           db.prepare(***REMOVED***UPDATE sensors SET online = 1 WHERE id = ?***REMOVED***).run(reading.sensorId);
         } catch { /* ignore */ }
       }
+      return true;
     } catch (dbErr: any) {
       const msg = dbErr?.message ?? "";
-      if (!msg.includes("FOREIGN KEY") && !msg.includes("idx_sr_scope_reading")) {
+      if (msg.includes("idx_sr_scope_reading")) {
+        if (reading.readingId) {
+          try {
+            const scopeId = reading.deviceId ?? reading.sensorId;
+            getDb()
+              .prepare("UPDATE ingestion_records SET status = 'persisted' WHERE scope_id = ? AND reading_id = ?")
+              .run(scopeId, reading.readingId);
+          } catch { /* non-fatal */ }
+        }
+        return false;
+      }
+      if (!msg.includes("FOREIGN KEY")) {
         console.error("[Pipeline] DB error:", msg);
       }
+      return true;
     }
   }
 

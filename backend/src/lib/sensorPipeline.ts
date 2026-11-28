@@ -13,11 +13,45 @@ import { DroneDispatcher } from "./pipeline/droneDispatcher";
 import { InspectionSimulator } from "./pipeline/inspectionSimulator";
 import { visionPipeline } from "./vision/pipeline";
 import { sseManager } from "./sseManager";
+import { eventBus, TOPICS, SensorReadingEvent } from "./eventBus";
+import { getDb } from "../db";
 
 let isInitialized = false;
 let sensorConsumer: SensorConsumer | null = null;
 let droneDispatcher: DroneDispatcher | null = null;
 let inspectionSimulator: InspectionSimulator | null = null;
+
+/**
+ * Replay any accepted ingestion_records still in 'queued' state (e.g. after an
+ * interrupted process restart) so no acknowledged reading is silently lost.
+ */
+export function recoverQueuedIngestions(): number {
+  if (!isSensorPipelineActive()) return 0;
+  try {
+    const db = getDb();
+    const rows = db
+      .prepare(
+        ***REMOVED***SELECT reading_id, payload_json FROM ingestion_records
+         WHERE status = 'queued' AND payload_json IS NOT NULL
+         ORDER BY created_at ASC***REMOVED***
+      )
+      .all() as Array<{ reading_id: string; payload_json: string }>;
+    let replayed = 0;
+    for (const row of rows) {
+      try {
+        const event = JSON.parse(row.payload_json) as SensorReadingEvent;
+        eventBus.publish<SensorReadingEvent>(TOPICS.SENSOR_READING, event);
+        replayed***REMOVED******REMOVED***;
+      } catch { /* skip malformed record */ }
+    }
+    if (replayed > 0) {
+      console.log(***REMOVED***[Pipeline] Recovered ${replayed} queued ingestion record(s)***REMOVED***);
+    }
+    return replayed;
+  } catch {
+    return 0;
+  }
+}
 
 export function initSensorPipeline(): void {
   if (isInitialized) return;
@@ -38,6 +72,7 @@ export function initSensorPipeline(): void {
   inspectionSimulator.start();
 
   console.log("[Pipeline] Sensor pipeline active — Consumer → Dispatcher → Inspector");
+  recoverQueuedIngestions();
 }
 
 /** Get the drone dispatcher instance (for demo scenario checks). */

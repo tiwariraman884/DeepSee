@@ -167,7 +167,9 @@ export function deviceAuth(req: Request, res: Response, next: NextFunction): voi
     protoHeader === "v2" ||
     protoHeader === "2";
 
-  const requireSigned = process.env.DEVICE_AUTH_REQUIRE_SIGNED === "true";
+  const requireSigned =
+    process.env.DEVICE_AUTH_REQUIRE_SIGNED === "true" ||
+    (process.env.NODE_ENV === "production" && process.env.DEVICE_AUTH_REQUIRE_SIGNED !== "false");
 
   // ── Protocol v2 (HMAC-SHA256 ***REMOVED*** Timestamp ***REMOVED*** Atomic Nonce) ──────────────────
   if (isV2Attempt || requireSigned) {
