@@ -129,6 +129,8 @@ export const OceanMap = React.memo(function OceanMap({
 
   return (
     <div
+      role="region"
+      aria-label={***REMOVED***Interactive ocean map showing ${points.length} monitoring point${points.length === 1 ? "" : "s"}${routes?.length ? ***REMOVED*** and ${routes.length} route${routes.length === 1 ? "" : "s"}***REMOVED*** : ""}***REMOVED***}
       className={cn(
         "overflow-hidden rounded-xl border border-ocean-500/15",
         !CARTO_BASMAPS_KEY && "deepsea-basemap-fallback"

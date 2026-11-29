@@ -500,12 +500,20 @@ export default function SettingsPage() {
 
       {/* Cancel confirmation dialog */}
       {showCancelConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="cancel-dialog-title">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-dialog-title"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setShowCancelConfirm(false);
+          }}
+        >
           <div className="w-full max-w-sm rounded-card border border-white/10 bg-secondary p-5">
             <h3 id="cancel-dialog-title" className="text-base font-semibold text-text-primary">Discard unsaved changes?</h3>
             <p className="mt-2 text-sm text-text-muted">You have unsaved changes that will be lost if you continue.</p>
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowCancelConfirm(false)} className="rounded-lg border border-ocean-500/15 px-4 py-2 text-sm text-ocean-100 hover:bg-ocean-500/10">
+              <button type="button" autoFocus onClick={() => setShowCancelConfirm(false)} className="rounded-lg border border-ocean-500/15 px-4 py-2 text-sm text-ocean-100 hover:bg-ocean-500/10">
                 Keep Editing
               </button>
               <button type="button" onClick={() => { handleCancel(); setShowCancelConfirm(false); }} className="rounded-lg border border-rose-500/20 px-4 py-2 text-sm text-rose-200 hover:bg-rose-500/10">
