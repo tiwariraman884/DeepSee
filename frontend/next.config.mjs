@@ -1,5 +1,3 @@
-import withBundleAnalyzer from "@next/bundle-analyzer";
-
 /**
  * Backend origin for the local Docker Compose proxy.
  *
@@ -63,8 +61,10 @@ const nextConfig = {
   },
 };
 
-const bundleAnalyzer = withBundleAnalyzer({
-  enabled: process.env.ANALYZE === "true",
-});
-
-export default bundleAnalyzer(nextConfig);
+export default async function buildConfig() {
+  if (process.env.ANALYZE === "true") {
+    const { default: withBundleAnalyzer } = await import("@next/bundle-analyzer");
+    return withBundleAnalyzer({ enabled: true })(nextConfig);
+  }
+  return nextConfig;
+}

@@ -1,4 +1,13 @@
-FROM node:22-bookworm
+# Stage 1: Build production Node dependencies (better-sqlite3 needs make/g***REMOVED******REMOVED***/python3)
+FROM node:22-bookworm-slim AS node-builder
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g***REMOVED******REMOVED*** && rm -rf /var/lib/apt/lists/*
+COPY backend/package*.json ./
+COPY backend/scripts/ ./scripts/
+RUN npm ci --omit=dev --legacy-peer-deps && npm install --no-save tsx
+
+# Stage 2: Runtime image (no build toolchain)
+FROM node:22-bookworm-slim
 
 # ─── Python runtime for the ML scripts ────────────────────────────────────────
 # Debian's python3 package installs the interpreter at /usr/bin/python3. The
@@ -12,8 +21,8 @@ FROM node:22-bookworm
 ENV PYTHON_BIN=/usr/bin/python3
 ENV PYTHONUNBUFFERED=1
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-  python3 python3-pip python3-venv curl \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+  python3 python3-pip curl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 # Fail the BUILD, not the runtime, if the interpreter is missing.
@@ -39,10 +48,10 @@ RUN /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
 # interpreter named in PYTHON_BIN (same check lib/python.ts performs at runtime).
 RUN $PYTHON_BIN -c "import numpy, sklearn, PIL, joblib, torch, torchvision; print('ml deps OK (torch', torch.__version__, ')')"
 
-# Copy backend source
-COPY backend/package*.json ./
+# Copy production Node dependencies ***REMOVED*** tsx from builder stage
+COPY --from=node-builder /app/node_modules ./node_modules
+COPY --from=node-builder /app/package*.json ./
 COPY backend/scripts/ ./scripts/
-RUN npm ci --legacy-peer-deps
 
 COPY backend/ ./backend/
 COPY scripts/ ./scripts/

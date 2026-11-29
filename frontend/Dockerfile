@@ -1,9 +1,9 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
 # Native addons (better-sqlite3) need build tools when prebuilds are absent on alpine.
-RUN apk add --no-cache python3 make g***REMOVED******REMOVED***
+RUN apk upgrade --no-cache && apk add --no-cache python3 make g***REMOVED******REMOVED***
 
 # The build evaluates rewrites and prerenders route shells. Without
 # AUTH_SECRET the session module throws during build; without NEXT_PUBLIC_*
@@ -23,15 +23,14 @@ RUN npm ci
 
 COPY frontend/ ./
 
-RUN npm run build
+RUN npm run build && npm prune --omit=dev
 
-# Production image
-FROM node:20-alpine AS runner
+# Production image (no compiler/build toolchain in final runtime)
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 
-# Native addons (better-sqlite3) need build tools when prebuilds are absent on alpine.
-RUN apk add --no-cache python3 make g***REMOVED******REMOVED***
+RUN apk upgrade --no-cache
 
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
