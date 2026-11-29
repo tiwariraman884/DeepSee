@@ -6,7 +6,12 @@
  */
 import { eventBus, TOPICS, SensorReadingEvent, AnomalyEvent } from "../eventBus";
 import { mlWorker } from "../mlWorker";
-import { recordMlInferenceLatency, recordPipelineLatency } from "../runtimeMetrics";
+import {
+  recordMlInferenceLatency,
+  recordPipelineLatency,
+  recordMlOutcome,
+  recordMissingFeatureEvent,
+} from "../runtimeMetrics";
 import { sseManager } from "../sseManager";
 import { dbExecute, dbQueryOne } from "../../db/adapter";
 import { normalizeProvenance } from "../provenance";
@@ -53,7 +58,9 @@ export class SensorConsumer {
     const t0 = Date.now();
     try {
       const missing = missingMlFeatures(reading);
+      const origin = reading.provenance?.sourceOrigin ?? reading.source ?? "unknown";
       if (missing.length > 0) {
+        recordMissingFeatureEvent(origin);
         await this.persistReading(reading);
         sseManager.broadcast("sensor_update", {
           sensorId: reading.sensorId,
@@ -82,6 +89,7 @@ export class SensorConsumer {
       });
 
       if (mlResult.status !== "success") {
+        recordMlOutcome({ success: false, sourceOrigin: origin });
         await this.persistReading(reading);
         sseManager.broadcast("sensor_update", {
           sensorId: reading.sensorId, sensorName: reading.sensorName, reading,
@@ -99,6 +107,7 @@ export class SensorConsumer {
 
       const totalMs = Date.now() - t0;
 
+      recordMlOutcome({ success: true, score: mlResult.score, sourceOrigin: origin });
       recordMlInferenceLatency(mlResult.latency_ms);
       recordPipelineLatency(totalMs);
 

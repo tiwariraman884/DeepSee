@@ -8,6 +8,7 @@
 | S02 | Production Database Engineering | **COMPLETE** | ***REMOVED***2993582***REMOVED*** | PostgreSQL 16, ***REMOVED***pg.Pool***REMOVED***, SQLite->PG migration, backup/restore |
 | S03 | Scientific Data Engineering & Simulation | **COMPLETE** | ***REMOVED***f1dfb8a***REMOVED*** | Provenance contract, Argo dataset, 8 scenarios, replay engine |
 | S04 | Durable Event Processing | **COMPLETE** | ***REMOVED***e4d8f20***REMOVED*** | Outbox hardening, retries, crash recovery, FPC register |
-| S05 | Production Security Engineering | **COMPLETE** | pending | Auth invalidation, RBAC fix, device lifecycle, audit logs, dep/container scans |
-| S06–S11 | ML Eval, Ops, UI, Release | **PLANNED** | — | Sequenced per production roadmap |
+| S05 | Production Security Engineering | **COMPLETE** | ***REMOVED***d3da886***REMOVED*** | Auth invalidation, RBAC fix, device lifecycle, audit logs, dep/container scans |
+| S06 | Production ML Engineering | **COMPLETE** | pending | Model registry SHA-256, eval baselines, Argo/species audit, UNESCO/Millero conversions, ML monitoring |
+| S07–S11 | Ops, UI, Release | **PLANNED** | — | Sequenced per production roadmap |
 | FPC | Final Production Closure | **PLANNED** | — | Mandatory pre-S12 closure gate |

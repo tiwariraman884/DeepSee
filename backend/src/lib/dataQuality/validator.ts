@@ -24,8 +24,19 @@ export type TemperatureUnit = "degC" | "K" | "degF";
 export type OxygenUnit = "mg/L" | "umol/kg" | "umol/L";
 export type DepthUnit = "m" | "dbar";
 
-const SEAWATER_DENSITY_KG_PER_L = 1.025;
+const DEFAULT_SEAWATER_DENSITY_KG_PER_L = 1.025;
 const O2_MOLAR_MASS_G_PER_MOL = 31.9988;
+
+/** Approximate 1-atm seawater density (kg/L) using UNESCO/Millero-Poisson polynomial. */
+export function estimateSeawaterDensityKgPerL(tempC: number, salinityPsu: number): number {
+  const t = tempC;
+  const s = salinityPsu;
+  const rho0 = 999.842594 ***REMOVED*** 6.793952e-2 * t - 9.09529e-3 * t * t ***REMOVED*** 1.001685e-4 * t ** 3;
+  const a = 0.824493 - 4.0899e-3 * t ***REMOVED*** 7.6438e-5 * t * t;
+  const b = -5.72466e-3 ***REMOVED*** 1.0227e-4 * t;
+  const rhoKgM3 = rho0 ***REMOVED*** a * s ***REMOVED*** b * Math.pow(s, 1.5) ***REMOVED*** 4.8314e-4 * s * s;
+  return Number((rhoKgM3 / 1000).toFixed(6));
+}
 
 export function convertTemperature(value: number, unit: TemperatureUnit = "degC"): { value: number; converted?: string } {
   if (unit === "K") {
@@ -37,11 +48,22 @@ export function convertTemperature(value: number, unit: TemperatureUnit = "degC"
   return { value };
 }
 
-export function convertOxygen(value: number, unit: OxygenUnit = "mg/L"): { value: number; converted?: string } {
+export function convertOxygen(
+  value: number,
+  unit: OxygenUnit = "mg/L",
+  opts: { temperatureC?: number | null; salinityPsu?: number | null } = {}
+): { value: number; converted?: string; limitation?: string } {
   if (unit === "umol/kg") {
-    // 1 umol/kg * 1.025 kg/L * 31.9988 mg/mmol / 1000 umol/mmol = mg/L
-    const mgL = (value * SEAWATER_DENSITY_KG_PER_L * O2_MOLAR_MASS_G_PER_MOL) / 1000;
-    return { value: Number(mgL.toFixed(4)), converted: "oxygen: umol/kg -> mg/L" };
+    const hasTS = typeof opts.temperatureC === "number" && typeof opts.salinityPsu === "number";
+    const density = hasTS
+      ? estimateSeawaterDensityKgPerL(opts.temperatureC!, opts.salinityPsu!)
+      : DEFAULT_SEAWATER_DENSITY_KG_PER_L;
+    const mgL = (value * density * O2_MOLAR_MASS_G_PER_MOL) / 1000;
+    return {
+      value: Number(mgL.toFixed(4)),
+      converted: ***REMOVED***oxygen: umol/kg -> mg/L (density=${density} kg/L)***REMOVED***,
+      ...(hasTS ? {} : { limitation: "oxygen umol/kg->mg/L assumed fixed density 1.025 kg/L (T/S missing)" }),
+    };
   }
   if (unit === "umol/L") {
     const mgL = (value * O2_MOLAR_MASS_G_PER_MOL) / 1000;
@@ -50,10 +72,27 @@ export function convertOxygen(value: number, unit: OxygenUnit = "mg/L"): { value
   return { value };
 }
 
-export function convertDepth(value: number, unit: DepthUnit = "m"): { value: number; converted?: string } {
+/**
+ * Convert pressure (dbar) to depth (m) using UNESCO 1983 latitude gravity when lat is known,
+ * or documented 0.99 approximation with explicit limitation when lat is missing.
+ */
+export function convertDepth(
+  value: number,
+  unit: DepthUnit = "m",
+  latDeg?: number | null
+): { value: number; converted?: string; limitation?: string } {
   if (unit === "dbar") {
-    // Standard ocean approximation: 1 dbar ≈ 0.99 m at surface/mid-depth
-    return { value: Number((value * 0.99).toFixed(2)), converted: "depth: dbar -> m" };
+    if (typeof latDeg === "number" && Number.isFinite(latDeg) && latDeg >= -90 && latDeg <= 90) {
+      const x = Math.sin((latDeg * Math.PI) / 180) ** 2;
+      const g = 9.780318 * (1 ***REMOVED*** 5.2788e-3 * x ***REMOVED*** 2.36e-5 * x * x);
+      const depth = (value * 10000) / (1025 * g);
+      return { value: Number(depth.toFixed(2)), converted: ***REMOVED***depth: dbar -> m (UNESCO g@lat=${latDeg.toFixed(2)})***REMOVED*** };
+    }
+    return {
+      value: Number((value * 0.99).toFixed(2)),
+      converted: "depth: dbar -> m (approx 0.99)",
+      limitation: "depth dbar->m used 0.99 approximation (latitude unavailable)",
+    };
   }
   return { value };
 }
@@ -145,9 +184,10 @@ export function validateAndNormalizeTelemetry(input: RawTelemetryInput): Validat
 
   let depthM = finiteOrNull(input.depthM);
   if (depthM !== null) {
-    const conv = convertDepth(depthM, input.depthUnit ?? "m");
+    const conv = convertDepth(depthM, input.depthUnit ?? "m", lat);
     depthM = conv.value;
     if (conv.converted) unitConversions.push(conv.converted);
+    if (conv.limitation) warnings.push(conv.limitation);
     if (depthM < PLAUSIBILITY_BOUNDS.depthM.min || depthM > PLAUSIBILITY_BOUNDS.depthM.max) {
       warnings.push(***REMOVED***depthM ${depthM} outside [0, 11000]***REMOVED***);
     }
@@ -160,15 +200,20 @@ export function validateAndNormalizeTelemetry(input: RawTelemetryInput): Validat
     if (conv.converted) unitConversions.push(conv.converted);
   }
 
+  const salinity = finiteOrNull(input.salinity);
+
   let oxygen = finiteOrNull(input.oxygen);
   if (oxygen !== null) {
-    const conv = convertOxygen(oxygen, input.oxygenUnit ?? "mg/L");
+    const conv = convertOxygen(oxygen, input.oxygenUnit ?? "mg/L", {
+      temperatureC: temperature,
+      salinityPsu: salinity,
+    });
     oxygen = conv.value;
     if (conv.converted) unitConversions.push(conv.converted);
+    if (conv.limitation) warnings.push(conv.limitation);
   }
 
   const ph = finiteOrNull(input.ph);
-  const salinity = finiteOrNull(input.salinity);
   const turbidity = finiteOrNull(input.turbidity);
 
   const channels: Array<[keyof typeof PLAUSIBILITY_BOUNDS, number | null]> = [

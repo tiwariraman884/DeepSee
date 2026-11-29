@@ -20,11 +20,12 @@ import { requireAuth, requireAdmin } from "../lib/authMiddleware";
 import { eventBus } from "../lib/eventBus";
 import { sseManager } from "../lib/sseManager";
 import { mlWorker } from "../lib/mlWorker";
-import { getMlInferenceStats, getPipelineStats } from "../lib/runtimeMetrics";
+import { getMlInferenceStats, getPipelineStats, getMlMonitoringStats } from "../lib/runtimeMetrics";
 import { getDroneDispatcher, getPipelineBackpressureStats, isSensorPipelineActive, kickOutboxWorker } from "../lib/sensorPipeline";
 import { getOutboxStats, redriveDeadOutboxEvent } from "../db/outbox";
 import { listAuditEvents, recordAuditEvent } from "../lib/auditLog";
 import { revokeDeviceCredential, rotateDeviceCredential, listDeviceCredentialStates, sha256Hex } from "../lib/deviceAuth";
+import { loadAndVerifyModelRegistry } from "../lib/mlRegistry";
 import { getDeviceDiagnostics } from "../lib/deviceRegistry";
 import { visionPipeline } from "../lib/vision/pipeline";
 
@@ -230,6 +231,7 @@ router.get("/intelligence", requireAuth, async (_req, res) => {
         // Honestly labeled: assembly time of THIS endpoint, not global API latency.
         intelligenceEndpointMs: Date.now() - t0,
         database: { queryLatencyMs: dbLatencyMs },
+        mlMonitoring: getMlMonitoringStats(),
       },
       models: {
         anomaly: anomalyArtifact
@@ -385,6 +387,14 @@ router.post("/devices/:id/rotate", requireAdmin, async (req, res) => {
     metadata: { graceSeconds },
   });
   return res.json({ status: "rotated", deviceId, graceSeconds });
+});
+
+router.get("/ml-registry", requireAuth, (_req, res) => {
+  try {
+    return res.json(loadAndVerifyModelRegistry());
+  } catch (err) {
+    return res.status(500).json({ error: "Failed to load model registry" });
+  }
 });
 
 export default router;
