@@ -12,6 +12,7 @@
 | S06 | Production ML Engineering | **COMPLETE** | ***REMOVED***148dbef***REMOVED*** | Model registry SHA-256, eval baselines, Argo/species audit, UNESCO/Millero conversions, ML monitoring |
 | S07 | Production Mission Orchestration | **COMPLETE** | ***REMOVED***be0e949***REMOVED*** | Persistent mission lifecycle, atomic drone reservation, restart recovery, evidence model identity, RBAC cancel/retry |
 | S08 | Frontend Production Engineering | **COMPLETE** | ***REMOVED***f2978dd***REMOVED*** | Offline fonts, grouped nav, ***REMOVED***/scientific-data***REMOVED***, ***REMOVED***/admin***REMOVED***, mission/ML UI, Playwright E2E ***REMOVED*** SSE ***REMOVED*** a11y (***REMOVED***17/17***REMOVED***) |
-| S09 | Production Observability & Monitoring | **COMPLETE** | pending | Structured JSON logs ***REMOVED*** redaction, ***REMOVED***/api/metrics***REMOVED***, ***REMOVED***pg.Pool***REMOVED***/storage/outbox/ML/mission/SSE metrics, tracing, Prometheus***REMOVED***Grafana profile |
-| S10–S11 | Verification, Release | **PLANNED** | — | Sequenced per production roadmap |
+| S09 | Production Observability & Monitoring | **COMPLETE** | ***REMOVED***ecda8c2***REMOVED*** | Structured JSON logs ***REMOVED*** redaction, ***REMOVED***/api/metrics***REMOVED***, ***REMOVED***pg.Pool***REMOVED***/storage/outbox/ML/mission/SSE metrics, tracing, Prometheus***REMOVED***Grafana profile |
+| S10 | Production Deployment, Infra & CI/CD | **LOCAL_COMPLETE** | pending | Non-root containers, Nginx proxy, CI PG gates, AES-256-GCM backups, PITR drill, local staging (***REMOVED***PUBLIC_DEPLOYMENT_BLOCKED***REMOVED*** pending ***REMOVED***FPC-001..003,012,013,015,023***REMOVED***) |
+| S11 | Performance, Resilience & Closure | **PLANNED** | — | Sequenced per production roadmap |
 | FPC | Final Production Closure | **PLANNED** | — | Mandatory pre-S12 closure gate |

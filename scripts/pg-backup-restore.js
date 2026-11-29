@@ -27,8 +27,41 @@ const valueOf = (flag) => {
   return i >= 0 && i ***REMOVED*** 1 < args.length && !args[i ***REMOVED*** 1].startsWith("--") ? args[i ***REMOVED*** 1] : undefined;
 };
 
+function sha256Buffer(buf) {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
 function sha256File(filePath) {
-  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
+  return sha256Buffer(fs.readFileSync(filePath));
+}
+
+function deriveAesKey(rawKey) {
+  const trimmed = String(rawKey || "").trim();
+  if (/^[0-9a-f]{64}$/i.test(trimmed)) return Buffer.from(trimmed, "hex");
+  return crypto.createHash("sha256").update(trimmed, "utf8").digest();
+}
+
+function encryptAes256Gcm(plaintextBuf, rawKey) {
+  const key = deriveAesKey(rawKey);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const enc = Buffer.concat([cipher.update(plaintextBuf), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  // Format: [4B magic "DSBK"][12B iv][16B authTag][ciphertext]
+  return Buffer.concat([Buffer.from("DSBK"), iv, tag, enc]);
+}
+
+function decryptAes256Gcm(encBuf, rawKey) {
+  if (encBuf.length < 32 || encBuf.subarray(0, 4).toString("ascii") !== "DSBK") {
+    throw new Error("Invalid encrypted backup header");
+  }
+  const key = deriveAesKey(rawKey);
+  const iv = encBuf.subarray(4, 16);
+  const tag = encBuf.subarray(16, 32);
+  const ciphertext = encBuf.subarray(32);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
 function parsePgUrl(urlStr) {
@@ -94,19 +127,29 @@ async function runBackup(backupDir) {
     : ["-h", pgInfo.host, "-p", pgInfo.port, "-U", pgInfo.user, "-d", pgInfo.database, "--format=custom", "--no-owner", "--no-privileges"];
 
   const dumpBytes = runPgTool("pg_dump", dumpArgs, pgInfo, { maxBuffer: 256 * 1024 * 1024 });
-  fs.writeFileSync(destTmp, dumpBytes, { mode: 0o600 });
-  fs.renameSync(destTmp, dest);
+  const encKey = has("--encrypt") ? process.env.BACKUP_ENCRYPTION_KEY : undefined;
+  if (has("--encrypt") && !encKey) {
+    console.error("✗ BACKUP_ENCRYPTION_KEY is required when --encrypt is passed");
+    process.exit(1);
+  }
+  const finalDest = encKey ? ***REMOVED***${dest}.enc***REMOVED*** : dest;
+  const finalTmp = ***REMOVED***${finalDest}.tmp***REMOVED***;
+  const outputBytes = encKey ? encryptAes256Gcm(dumpBytes, encKey) : dumpBytes;
+  fs.writeFileSync(finalTmp, outputBytes, { mode: 0o600 });
+  fs.renameSync(finalTmp, finalDest);
   const durationMs = Date.now() - t0;
 
-  const checksum = sha256File(dest);
-  const size = fs.statSync(dest).size;
+  const checksum = sha256File(finalDest);
+  const size = fs.statSync(finalDest).size;
   const manifest = {
     backup_id: backupId,
     created_at: new Date().toISOString(),
     engine: "postgresql",
+    encrypted: Boolean(encKey),
+    cipher: encKey ? "aes-256-gcm" : null,
     postgres_version: pgVersion,
     schema_migration_version: schemaVersion,
-    filename: path.basename(dest),
+    filename: path.basename(finalDest),
     file_size_bytes: size,
     sha256: checksum,
     backup_duration_ms: durationMs,
@@ -114,7 +157,7 @@ async function runBackup(backupDir) {
   const manifestPath = path.join(absDir, ***REMOVED***${backupId}.manifest.json***REMOVED***);
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) ***REMOVED*** "\n", { mode: 0o600 });
 
-  console.log(***REMOVED***✅ PostgreSQL backup created: ${dest}***REMOVED***);
+  console.log(***REMOVED***✅ PostgreSQL backup created: ${finalDest} (encrypted=${Boolean(encKey)})***REMOVED***);
   console.log(***REMOVED***   sha256: ${checksum}***REMOVED***);
   console.log(***REMOVED***   manifest: ${manifestPath}***REMOVED***);
 }
@@ -134,7 +177,7 @@ async function runRestore(restoreFrom, restoreUrl) {
     process.exit(1);
   }
 
-  const manifestPath = absFrom.replace(/\.dump$/, ".manifest.json");
+  const manifestPath = absFrom.replace(/\.dump(\.enc)?$/, ".manifest.json");
   if (fs.existsSync(manifestPath)) {
     const m = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
     const actual = sha256File(absFrom);
@@ -148,7 +191,15 @@ async function runRestore(restoreFrom, restoreUrl) {
   const pgInfo = parsePgUrl(restoreUrl);
   const container = process.env.PG_DOCKER_CONTAINER?.trim();
   const t0 = Date.now();
-  const dumpInput = fs.readFileSync(absFrom);
+  let dumpInput = fs.readFileSync(absFrom);
+  if (absFrom.endsWith(".enc")) {
+    const encKey = process.env.BACKUP_ENCRYPTION_KEY;
+    if (!encKey) {
+      console.error("✗ BACKUP_ENCRYPTION_KEY is required to decrypt .enc backup");
+      process.exit(1);
+    }
+    dumpInput = decryptAes256Gcm(dumpInput, encKey);
+  }
   const restoreArgs = container
     ? ["-U", pgInfo.user, "-d", pgInfo.database, "--clean", "--if-exists", "--no-owner", "--no-privileges"]
     : ["-h", pgInfo.host, "-p", pgInfo.port, "-U", pgInfo.user, "-d", pgInfo.database, "--clean", "--if-exists", "--no-owner", "--no-privileges"];

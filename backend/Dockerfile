@@ -1,4 +1,4 @@
-FROM node:20-bookworm
+FROM node:22-bookworm
 
 # ─── Python runtime for the ML scripts ────────────────────────────────────────
 # Debian's python3 package installs the interpreter at /usr/bin/python3. The
@@ -39,9 +39,11 @@ RUN $PYTHON_BIN -c "import numpy, sklearn, PIL, joblib; print('ml deps OK')"
 
 # Copy backend source
 COPY backend/package*.json ./
+COPY backend/scripts/ ./scripts/
 RUN npm ci --legacy-peer-deps
 
 COPY backend/ ./backend/
+COPY scripts/ ./scripts/
 
 # NOTE: no ***REMOVED***.env.example***REMOVED*** → ***REMOVED***.env***REMOVED*** copy. Baking an env file into an image ships
 # placeholder secrets and a build-time AUTH_SECRET into every deployment. The
@@ -56,10 +58,9 @@ EXPOSE 5000
 # those paths resolve to /ml (absent) and silently degraded the ML pipeline.
 WORKDIR /app/backend
 
-# Health check: readiness (database ***REMOVED*** model), not just "the process is alive".
-# ***REMOVED***--start-period***REMOVED*** covers the Python model load; without it a container is
-# reported unhealthy during normal start-up and restart-loops under
-# ***REMOVED***restart: unless-stopped***REMOVED***.
+RUN mkdir -p /app/.data && chown -R node:node /app
+USER node
+
 HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
   CMD curl -fsS http://localhost:5000/api/ready || exit 1
 

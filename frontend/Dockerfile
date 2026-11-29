@@ -2,6 +2,9 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
+# Native addons (better-sqlite3) need build tools when prebuilds are absent on alpine.
+RUN apk add --no-cache python3 make g***REMOVED******REMOVED***
+
 # The build evaluates rewrites and prerenders route shells. Without
 # AUTH_SECRET the session module throws during build; without NEXT_PUBLIC_*
 # the public env values are missing from the bundle. Values are supplied as
@@ -27,6 +30,9 @@ FROM node:20-alpine AS runner
 
 WORKDIR /app
 
+# Native addons (better-sqlite3) need build tools when prebuilds are absent on alpine.
+RUN apk add --no-cache python3 make g***REMOVED******REMOVED***
+
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./
@@ -34,6 +40,9 @@ COPY --from=builder /app/next.config.mjs ./
 # next.config.mjs imports ./src/lib/backend-url.ts at runtime (server start),
 # so the source module must exist in the runner image too.
 COPY --from=builder /app/src ./src
+
+RUN chown -R node:node /app
+USER node
 
 EXPOSE 3000
 
