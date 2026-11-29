@@ -19,6 +19,8 @@ const DURATION_S = Math.max(2, Number(val("--duration-s", "10")));
 const INTERVAL_MS = Math.max(100, Number(val("--interval-ms", "1000")));
 const SEED = Number(val("--seed", "42"));
 const DEVICE_ID = val("--device-id", "esp32_001");
+const MULTI_DEVICE = args.includes("--multi-device");
+const BATCH_SIZE = Math.max(1, Number(val("--batch-size", String(Math.min(DEVICES, 25)))));
 const DEVICE_SECRET = process.env.DEVICE_SECRET || "***REDACTED-HISTORICAL-CREDENTIAL***";
 const ADMIN_EMAIL = process.env.BENCH_EMAIL || "s11bench@deepsea.local";
 const ADMIN_PASSWORD = process.env.BENCH_PASSWORD || "VerifyPassword123!";
@@ -113,14 +115,16 @@ async function main() {
   while (Date.now() < endAt) {
     const batchStart = Date.now();
     const batchPromises = [];
-    const batchSize = Math.min(DEVICES, 25);
-    for (let i = 0; i < batchSize; i***REMOVED******REMOVED***) {
+    for (let i = 0; i < BATCH_SIZE; i***REMOVED******REMOVED***) {
       seq***REMOVED******REMOVED***;
+      const devId = MULTI_DEVICE
+        ? ***REMOVED***esp32_${String(((seq - 1) % DEVICES) ***REMOVED*** 1).padStart(3, "0")}***REMOVED***
+        : DEVICE_ID;
       const rid = ***REMOVED***${runId}-${SEED}-${seq}***REMOVED***;
       readingIds.push(rid);
       const isAnom = seq % 10 === 0;
       const body = JSON.stringify({
-        sensorId: DEVICE_ID,
+        sensorId: devId,
         readingId: rid,
         temperature: isAnom ? 38.5 : 14.2 ***REMOVED*** (seq % 5) * 0.1,
         ph: isAnom ? 5.1 : 8.05,
@@ -134,7 +138,7 @@ async function main() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Device-Id": DEVICE_ID,
+            "X-Device-Id": devId,
             "X-Device-Timestamp": ts,
             "X-Device-Nonce": nonce,
             "X-Device-Signature": sig,

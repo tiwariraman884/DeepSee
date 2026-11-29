@@ -1,6 +1,16 @@
-# DeepSea Guardian — Container Security Report (S05-07B)
+# Container Security Report (FPC-039)
 
-- **Database Isolation:** ***REMOVED***postgres:16-alpine***REMOVED*** in ***REMOVED***docker-compose.yml***REMOVED*** is attached only to the internal Compose network (***REMOVED***ports***REMOVED*** not published to host), with healthcheck and persistent ***REMOVED***postgres-data***REMOVED*** volume.
-- **Secrets Handling:** Neither ***REMOVED***backend/Dockerfile***REMOVED*** nor ***REMOVED***frontend/Dockerfile***REMOVED*** copies ***REMOVED***.env***REMOVED*** or bakes ***REMOVED***AUTH_SECRET***REMOVED*** / ***REMOVED***POSTGRES_PASSWORD***REMOVED*** / ***REMOVED***ESP32_DEVICE_KEYS***REMOVED*** into image layers; runtime environment interpolation is required.
-- **Exposed Ports:** Only ***REMOVED***frontend***REMOVED*** (***REMOVED***3000***REMOVED***) and ***REMOVED***backend***REMOVED*** (***REMOVED***5000***REMOVED***) publish ports on localhost for local Compose verification.
-- **Known Container Hardening Backlog:** Both ***REMOVED***backend/Dockerfile***REMOVED*** (***REMOVED***node:22-bookworm***REMOVED***) and ***REMOVED***frontend/Dockerfile***REMOVED*** (***REMOVED***node:20-alpine***REMOVED*** runner) currently run as default container ***REMOVED***root***REMOVED*** (***REMOVED***USER node***REMOVED*** ***REMOVED*** volume ***REMOVED***chown***REMOVED*** deferred to S08/S11 hardening).
+Executed ***REMOVED***aquasec/trivy:latest***REMOVED*** (***REMOVED***--scanners vuln --severity HIGH,CRITICAL***REMOVED***) against all 6 local application and infrastructure images:
+
+| Image | HIGH | CRITICAL | Primary Sources |
+|---|---|---|---|
+| ***REMOVED***deepsea-s11-backend:latest***REMOVED*** (Debian 12.15) | 508 | 25 | ***REMOVED***node:22-bookworm***REMOVED*** full OS packages (***REMOVED***490***REMOVED*** Debian CVEs) ***REMOVED*** ***REMOVED***Pillow==12.3.0***REMOVED*** |
+| ***REMOVED***deepsea-s11-frontend:latest***REMOVED*** (Alpine 3.23.4) | 29 | 1 | ***REMOVED***alpine 3.23.4***REMOVED*** (***REMOVED***6H/0C***REMOVED***), ***REMOVED***Node.js***REMOVED*** (***REMOVED***23H/1C***REMOVED***) |
+| ***REMOVED***postgres:16-alpine***REMOVED*** (Alpine 3.24.3) | 51 | 1 | ***REMOVED***alpine 3.24.3***REMOVED*** (***REMOVED***26H/0C***REMOVED***), ***REMOVED***gosu***REMOVED*** (***REMOVED***25H/1C***REMOVED***) |
+| ***REMOVED***nginx:1.27-alpine***REMOVED*** (Alpine 3.21.3) | 74 | 3 | ***REMOVED***alpine 3.21.3***REMOVED*** OS packages |
+| ***REMOVED***prom/prometheus:v2.55.1***REMOVED*** | 112 | 4 | Go stdlib/deps in ***REMOVED***bin/prometheus***REMOVED*** (***REMOVED***57H/2C***REMOVED***), ***REMOVED***bin/promtool***REMOVED*** (***REMOVED***55H/2C***REMOVED***) |
+| ***REMOVED***grafana/grafana:11.3.1***REMOVED*** | 147 | 9 | ***REMOVED***alpine 3.20.3***REMOVED*** (***REMOVED***21H/2C***REMOVED***), ***REMOVED***grafana***REMOVED*** binaries |
+
+## Residual Risk & Remediation Path
+- ***REMOVED***backend/Dockerfile***REMOVED*** uses ***REMOVED***node:22-bookworm***REMOVED*** (421 Debian packages) to support Python/ML wheels (***REMOVED***numpy***REMOVED***, ***REMOVED***scikit-learn***REMOVED***, ***REMOVED***torch***REMOVED***cpu***REMOVED***); switching to ***REMOVED***node:22-bookworm-slim***REMOVED*** ***REMOVED*** multi-stage build and refreshing base image digests (***REMOVED***postgres:16-alpine***REMOVED***, ***REMOVED***nginx:1.27-alpine***REMOVED***, ***REMOVED***prom/prometheus***REMOVED***, ***REMOVED***grafana/grafana***REMOVED***) requires operator/post-FPC rebuild validation.
+- Status: ***REMOVED***FPC-039***REMOVED*** remains ***REMOVED***OPEN***REMOVED*** (***REMOVED***OPERATOR_DEPENDENT***REMOVED***) until base-image/Pillow upgrades are scheduled and re-scanned.

@@ -157,11 +157,13 @@ export function createApp() {
 
   // ─── Rate Limiting ─────────────────────────────────────────────────────────
   const apiLimiter = rateLimit(100, 60_000); // 100 requests per minute per IP
+  const ingestIpLimiter = rateLimit(1000, 60_000, "ingest-ip"); // NAT/proxy burst ceiling; per-device limit enforced post-auth in sensors.ts
   app.use("/api/", (req, res, next) => {
     // Long-lived SSE streams hold one connection open for minutes; counting
     // every (re)connect against the shared per-IP budget lets a reconnect burst
     // starve real API calls (e.g. demo scenario start → 429). Exempt them.
     if (req.path === "/sensors/stream" || req.path === "/sensors/live") return next();
+    if (req.path === "/sensors/ingest") return ingestIpLimiter(req, res, next);
     return apiLimiter(req, res, next);
   });
 

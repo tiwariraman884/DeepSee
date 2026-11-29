@@ -23,6 +23,7 @@ import { mlWorker } from "../lib/mlWorker";
 import { sseManager } from "../lib/sseManager";
 import { requireAuth } from "../lib/authMiddleware";
 import { deviceAuth, DeviceIdentity } from "../lib/deviceAuth";
+import { rateLimit } from "../lib/rateLimit";
 import { validate } from "../lib/validate";
 import { sensorPredictSchema, sensorIngestSchema, deviceDiagnosticsSchema } from "../lib/validation";
 import { recordMlInferenceLatency } from "../lib/runtimeMetrics";
@@ -169,7 +170,14 @@ function ingestAuth(req: any, res: any, next: any): void {
   requireAuth(req, res, next);
 }
 
-router.post("/ingest", ingestAuth, validate(sensorIngestSchema), async (req, res) => {
+const ingestIdentityLimiter = rateLimit(
+  60,
+  60_000,
+  "ingest-identity",
+  (req: any) => (req.device?.deviceId ? ***REMOVED***device:${req.device.deviceId}***REMOVED*** : ***REMOVED***user:${req.user?.id ?? req.ip ?? "anon"}***REMOVED***)
+);
+
+router.post("/ingest", ingestAuth, ingestIdentityLimiter, validate(sensorIngestSchema), async (req, res) => {
   const { sensorId, sensorName, readingId: bodyReadingId, ...readings } = req.body;
   const headerReadingId = String(req.headers["x-idempotency-key"] ?? "").trim() || undefined;
   if (bodyReadingId && headerReadingId && bodyReadingId !== headerReadingId) {

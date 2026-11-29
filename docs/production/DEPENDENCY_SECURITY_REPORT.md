@@ -1,17 +1,13 @@
-# DeepSea Guardian — Dependency Security Report (S05-07B)
+# Dependency Security Report (FPC-023)
 
-**Date:** 2026-11-29  
-**Scanner:** ***REMOVED***npm audit --omit=dev***REMOVED***  
+## Backend (***REMOVED***backend/***REMOVED***)
+- **Production dependencies (***REMOVED***npm audit --omit=dev***REMOVED***)**: **0 vulnerabilities** (***REMOVED***critical: 0***REMOVED***, ***REMOVED***high: 0***REMOVED***, ***REMOVED***moderate: 0***REMOVED***, ***REMOVED***low: 0***REMOVED***).
+- **Full tree (***REMOVED***npm audit***REMOVED***)**: **26 dev-only vulnerabilities** (***REMOVED***4 high***REMOVED***, ***REMOVED***22 moderate***REMOVED***, ***REMOVED***0 critical***REMOVED***) — all transitive inside ***REMOVED***jest***REMOVED*** / ***REMOVED***esbuild-jest***REMOVED*** (***REMOVED***@jest/****REMOVED***, ***REMOVED***braces***REMOVED***, ***REMOVED***micromatch***REMOVED***, ***REMOVED***glob***REMOVED***, ***REMOVED***minimatch***REMOVED***, ***REMOVED***decode-uri-component***REMOVED***, ***REMOVED***source-map-resolve***REMOVED***).
+- **Risk**: Dev/CI test-runner only; excluded from production runtime (***REMOVED***--omit=dev***REMOVED*** clean).
 
-## 1. Backend (***REMOVED***backend/***REMOVED***)
-- **Before ***REMOVED***npm audit fix***REMOVED***:** 4 production vulnerabilities (***REMOVED***proxy-addr***REMOVED*** critical, ***REMOVED***body-parser***REMOVED*** high, ***REMOVED***zod***REMOVED*** high, ***REMOVED***qs***REMOVED*** moderate).
-- **Remediation:** Ran ***REMOVED***npm audit fix***REMOVED*** (compatible lockfile update, no ***REMOVED***--force***REMOVED***).
-- **After ***REMOVED***npm audit fix***REMOVED*** (***REMOVED***npm audit --omit=dev***REMOVED***):** *****REMOVED***0***REMOVED*** production vulnerabilities** (***REMOVED***found 0 vulnerabilities***REMOVED***).
-
-## 2. Frontend (***REMOVED***frontend/***REMOVED***)
-- **Before ***REMOVED***npm audit fix***REMOVED***:** 4 production vulnerabilities (***REMOVED***next***REMOVED*** critical, ***REMOVED***postcss***REMOVED*** high, ***REMOVED***zod***REMOVED*** high, ***REMOVED***dompurify***REMOVED*** low).
-- **Remediation:** Ran ***REMOVED***npm audit fix***REMOVED*** (updated 18 packages; resolved ***REMOVED***dompurify***REMOVED*** and ***REMOVED***next***REMOVED*** critical advisories).
-- **After ***REMOVED***npm audit fix***REMOVED*** (***REMOVED***npm audit --omit=dev***REMOVED***):** *****REMOVED***3***REMOVED*** remaining vulnerabilities (***REMOVED***0***REMOVED*** critical, ***REMOVED***2***REMOVED*** high, ***REMOVED***1***REMOVED*** moderate):**
-  - ***REMOVED***next***REMOVED*** / ***REMOVED***postcss***REMOVED*** (***REMOVED***<=8.5.22***REMOVED***): requires breaking major upgrade to ***REMOVED***next@16.4.6***REMOVED*** (***REMOVED***npm audit fix --force***REMOVED***).
-  - ***REMOVED***zod***REMOVED*** (***REMOVED***<4.6.6***REMOVED***): requires breaking major upgrade to ***REMOVED***zod@4.6.7***REMOVED*** (***REMOVED***npm audit fix --force***REMOVED***).
-- **Tracking:** Tracked as ***REMOVED***FPC-023***REMOVED*** in [PENDING_ISSUES_REGISTER.md](./PENDING_ISSUES_REGISTER.md) for planned major-version upgrade in S09/S10.
+## Frontend (***REMOVED***frontend/***REMOVED***)
+- **Production dependencies (***REMOVED***npm audit --omit=dev***REMOVED***)**: **3 vulnerabilities** (***REMOVED***0 critical***REMOVED***, ***REMOVED***2 high***REMOVED***, ***REMOVED***1 moderate***REMOVED***):
+  1. ***REMOVED***next***REMOVED*** (***REMOVED***^15.5.27***REMOVED***, installed ***REMOVED***15.5.29***REMOVED***): moderate — patched in ***REMOVED***16.4.6***REMOVED*** (semver-major).
+  2. ***REMOVED***postcss***REMOVED*** (via ***REMOVED***next***REMOVED***, ***REMOVED***<=8.5.22***REMOVED***): high (***REMOVED***GHSA-qx2v-qp2m-jg93***REMOVED***, ***REMOVED***GHSA-6g55-p6wh-862q***REMOVED***, ***REMOVED***GHSA-fxqj-rqcc-2cmp***REMOVED***, ***REMOVED***GHSA-r28c-9q8g-f849***REMOVED***) — build-time CSS stringify/sourceMappingURL issues; patched via ***REMOVED***next@16.4.6***REMOVED*** (semver-major).
+  3. ***REMOVED***zod***REMOVED*** (***REMOVED***^3.24.1***REMOVED***, ***REMOVED***<4.6.6***REMOVED***): high (***REMOVED***GHSA-mrhx-c7xc-m3w5***REMOVED***, memory exhaustion on oversized constrained collections) — patched in ***REMOVED***4.6.7***REMOVED*** (semver-major).
+- **Decision**: Did NOT run ***REMOVED***npm audit fix --force***REMOVED*** during FPC because ***REMOVED***next@16***REMOVED*** ***REMOVED*** ***REMOVED***zod@4***REMOVED*** (paired with ***REMOVED***next-auth@5.0.0-beta.32***REMOVED*** and ***REMOVED***@hookform/resolvers@3.10.0***REMOVED***) are breaking semver-major upgrades. Tracked as ***REMOVED***FPC-023***REMOVED*** (***REMOVED***OPERATOR_DEPENDENT***REMOVED***) for planned major-version upgrade window.

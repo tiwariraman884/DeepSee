@@ -41,11 +41,17 @@ const sweeper = setInterval(() => {
 }, 60_000);
 sweeper.unref?.();
 
-export function rateLimit(maxRequests = 100, windowMs = 60_000, name?: string) {
+export function rateLimit(
+  maxRequests = 100,
+  windowMs = 60_000,
+  name?: string,
+  keyFn?: (req: Request) => string
+) {
   const namespace = process.env.RATE_LIMIT_NAMESPACE?.trim();
   const limiterId = namespace ? ***REMOVED***${namespace}:${name ?? "api"}***REMOVED*** : ***REMOVED******REMOVED***nextLimiterId;
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = ***REMOVED***${limiterId}:${req.ip || req.socket.remoteAddress || "unknown"}***REMOVED***;
+    const identity = keyFn ? keyFn(req) : (req.ip || req.socket.remoteAddress || "unknown");
+    const key = ***REMOVED***${limiterId}:${identity}***REMOVED***;
     const now = Date.now();
 
     let entry = clients.get(key);

@@ -31,11 +31,13 @@ WORKDIR /app
 # outright. If the pins cannot be installed, the build must fail loudly.
 COPY ml/ ./ml/
 RUN /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
-  -r ml/requirements.txt
+  -r ml/requirements.txt \
+  && /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
+  --index-url https://download.pytorch.org/whl/cpu torch torchvision
 
 # Verify the ML dependencies the backend probes for are importable by the
 # interpreter named in PYTHON_BIN (same check lib/python.ts performs at runtime).
-RUN $PYTHON_BIN -c "import numpy, sklearn, PIL, joblib; print('ml deps OK')"
+RUN $PYTHON_BIN -c "import numpy, sklearn, PIL, joblib, torch, torchvision; print('ml deps OK (torch', torch.__version__, ')')"
 
 # Copy backend source
 COPY backend/package*.json ./
