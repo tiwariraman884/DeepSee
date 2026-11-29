@@ -10,7 +10,7 @@ Public deployment status: *****REMOVED***PUBLIC_DEPLOYMENT_BLOCKED***REMOVED****
 | **FPC-012** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Off-site encrypted backup target & KMS automation | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
 | **FPC-013** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Controlled production database cutover execution | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
 | **FPC-015** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | TLS, domain DNS, production secrets & public deploy approval | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
-| **FPC-039** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Upstream ***REMOVED***nginx:1.27-alpine***REMOVED*** (***REMOVED***74H/3C***REMOVED***) & ***REMOVED***postgres:16-alpine***REMOVED*** ***REMOVED***gosu***REMOVED*** (***REMOVED***25H/1C***REMOVED***) CVEs | ***REMOVED***CONTAINER_SECURITY_REPORT.md***REMOVED*** |
+| **FPC-039** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Upstream ***REMOVED***postgres:16-alpine***REMOVED*** ***REMOVED***gosu***REMOVED*** (***REMOVED***25H/1C***REMOVED***) & unfixed Debian 13 OS (***REMOVED***77H***REMOVED***) risk acceptance | ***REMOVED***CONTAINER_SECURITY_REPORT.md***REMOVED*** |
 | **FPC-040** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | GitHub-hosted CI workflow run after remote push | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
 | **FPC-043** | ***REMOVED***REQUIRED_LONG_DURATION_VERIFICATION***REMOVED*** | 72-hour continuous production soak test | ***REMOVED***SOAK_TEST_REPORT.md***REMOVED*** |
 

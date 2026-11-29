@@ -40,9 +40,10 @@ COPY --from=builder /app/next.config.mjs ./
 # so the source module must exist in the runner image too.
 COPY --from=builder /app/src ./src
 
-RUN chown -R node:node /app
+RUN chown -R node:node /app \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 USER node
 
 EXPOSE 3000
 
-CMD ["npm", "start"]
+CMD ["node", "node_modules/next/dist/bin/next", "start"]

@@ -1,7 +1,7 @@
 # Performance Baseline & Production Soak Report (FPC-043 & FPC-044)
 
 ## 1. 10-Minute 100-Device Staging Preflight (***REMOVED***FPC-044***REMOVED*** Resolved / ***REMOVED***FPC-043***REMOVED*** Preflight)
-- **Target:** ***REMOVED***http://127.0.0.1:8080***REMOVED*** (Nginx ***REMOVED***1.27-alpine***REMOVED*** → ***REMOVED***deepsea-fpc-backend:v2***REMOVED*** [***REMOVED***sha256:59ebed23...***REMOVED***, ***REMOVED***1536m***REMOVED*** limit] → ***REMOVED***postgres:16-alpine***REMOVED*** [***REMOVED***sha256:f2f98726...***REMOVED***])
+- **Target:** ***REMOVED***http://127.0.0.1:8080***REMOVED*** (Nginx ***REMOVED***1.27-alpine***REMOVED*** → ***REMOVED***deepsea-fpc-backend:v2***REMOVED*** [***REMOVED***sha256:59ebed23...***REMOVED***, ***REMOVED***1536m***REMOVED*** limit] → ***REMOVED***postgres:16-alpine***REMOVED*** [***REMOVED***sha256:f2f98726...***REMOVED***]); subsequent ***REMOVED***FPC-039***REMOVED*** candidate images: ***REMOVED***deepsea-fpc-backend:v3***REMOVED*** (***REMOVED***sha256:bcbf9dfc...***REMOVED***), ***REMOVED***deepsea-fpc-frontend:v3***REMOVED*** (***REMOVED***sha256:04ab1506...***REMOVED***), ***REMOVED***nginx:1.31.10-alpine***REMOVED*** (***REMOVED***sha256:7fc0fb4a...***REMOVED***).
 - **Command:** ***REMOVED***node scripts/s11-benchmark.mjs --base-url http://127.0.0.1:8080 --devices 100 --multi-device --batch-size 1 --interval-ms 300 --duration-s 600***REMOVED***
 - **Ingestion (***REMOVED***100***REMOVED*** signed Protocol v2 devices ***REMOVED***esp32_001***REMOVED***–***REMOVED***esp32_100***REMOVED***):**
   - ***REMOVED***submitted***REMOVED***: ***REMOVED***1910***REMOVED*** | ***REMOVED***achievedRps***REMOVED***: ***REMOVED***3.18 req/s***REMOVED***

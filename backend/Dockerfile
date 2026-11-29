@@ -1,13 +1,13 @@
 # Stage 1: Build production Node dependencies (better-sqlite3 needs make/g***REMOVED******REMOVED***/python3)
-FROM node:22-bookworm-slim AS node-builder
+FROM node:22-trixie-slim AS node-builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g***REMOVED******REMOVED*** && rm -rf /var/lib/apt/lists/*
 COPY backend/package*.json ./
 COPY backend/scripts/ ./scripts/
 RUN npm ci --omit=dev --legacy-peer-deps && npm install --no-save tsx
 
-# Stage 2: Runtime image (no build toolchain)
-FROM node:22-bookworm-slim
+# Stage 2: Runtime image (Debian 13 Trixie slim; no build toolchain or npm CLI)
+FROM node:22-trixie-slim
 
 # ─── Python runtime for the ML scripts ────────────────────────────────────────
 # Debian's python3 package installs the interpreter at /usr/bin/python3. The
@@ -22,7 +22,7 @@ ENV PYTHON_BIN=/usr/bin/python3
 ENV PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-  python3 python3-pip curl ca-certificates \
+  python3 python3-pip ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 # Fail the BUILD, not the runtime, if the interpreter is missing.
@@ -42,7 +42,9 @@ COPY ml/ ./ml/
 RUN /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
   -r ml/requirements.txt \
   && /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
-  --index-url https://download.pytorch.org/whl/cpu torch torchvision
+  --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+  && /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir --ignore-installed \
+  "setuptools>=78.1.1" "wheel>=0.46.2" "jaraco.context>=6.1.0"
 
 # Verify the ML dependencies the backend probes for are importable by the
 # interpreter named in PYTHON_BIN (same check lib/python.ts performs at runtime).
@@ -69,10 +71,11 @@ EXPOSE 5000
 # those paths resolve to /ml (absent) and silently degraded the ML pipeline.
 WORKDIR /app/backend
 
-RUN mkdir -p /app/.data && chown -R node:node /app
+RUN mkdir -p /app/.data && chown -R node:node /app \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 USER node
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
-  CMD curl -fsS http://localhost:5000/api/ready || exit 1
+  CMD node -e "fetch('http://localhost:5000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["npx", "tsx", "src/server.ts"]
+CMD ["node", "node_modules/tsx/dist/cli.mjs", "src/server.ts"]
