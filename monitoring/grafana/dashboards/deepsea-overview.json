@@ -1,0 +1,63 @@
+{
+  "title": "DeepSea Guardian — Operational Overview",
+  "uid": "deepsea-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "API Request Rate (req/s)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "targets": [{ "expr": "sum by (status) (rate(deepsea_http_requests_total[1m]))", "legendFormat": "{{status}}" }]
+    },
+    {
+      "id": 2,
+      "title": "API Duration p95 (ms)",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 6 },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(deepsea_http_request_duration_ms_bucket[5m])))", "legendFormat": "p95 ms" }]
+    },
+    {
+      "id": 3,
+      "title": "PostgreSQL Up & Pool Connections",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 6 },
+      "targets": [
+        { "expr": "deepsea_pg_up", "legendFormat": "pg_up" },
+        { "expr": "deepsea_pg_pool_connections", "legendFormat": "pool_{{state}}" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Transactional Outbox Queue",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 6, "w": 8, "h": 6 },
+      "targets": [
+        { "expr": "deepsea_outbox_events", "legendFormat": "{{status}}" },
+        { "expr": "deepsea_outbox_oldest_pending_seconds", "legendFormat": "oldest_pending_s" }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "ML Inferences & Simulated Missions",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 6, "w": 8, "h": 6 },
+      "targets": [
+        { "expr": "deepsea_ml_inferences_total", "legendFormat": "ml_{{outcome}}" },
+        { "expr": "deepsea_missions_total", "legendFormat": "mission_{{state}}" }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "SSE Clients & Backend Memory (RSS)",
+      "type": "timeseries",
+      "gridPos": { "x": 16, "y": 6, "w": 8, "h": 6 },
+      "targets": [
+        { "expr": "deepsea_sse_clients_active", "legendFormat": "sse_clients" },
+        { "expr": "deepsea_process_resident_memory_bytes / 1048576", "legendFormat": "rss_mb" }
+      ]
+    }
+  ]
+}

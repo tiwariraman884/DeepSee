@@ -17,6 +17,7 @@
 
 import { dbExecute, dbQuery, dbQueryOne, isPostgresEnabled, parseJsonField } from "../db/adapter";
 import { normaliseConfidence } from "./confidence";
+import { newSpanId, newTraceId, recordSpan } from "./logger";
 
 export class InspectionNotFoundError extends Error {
   constructor(inspectionId: string) {
@@ -470,6 +471,18 @@ export async function getOrCreateIncidentReport(
       generatedBy,
     ]
   );
+
+  recordSpan({
+    traceId: newTraceId(),
+    spanId: newSpanId(),
+    name: "report.generate",
+    service: "deepsea-backend",
+    correlationId: inspection.correlation_id ?? inspection.source_reading_id ?? inspection.id,
+    startedAt: generatedAt,
+    durationMs: 0,
+    status: "ok",
+    attributes: { inspectionId: inspection.id, reportId: report.reportId, evidenceCount: evidence.length },
+  });
 
   return { report, created: true };
 }

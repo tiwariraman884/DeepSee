@@ -7,6 +7,7 @@ import { sseManager } from "../sseManager";
 import { dbExecute, dbQuery, dbQueryOne } from "../../db/adapter";
 import { selectDrone, MIN_BATTERY_PCT, formatEta } from "../droneSelection";
 import { reserveDroneAtomic, recoverInterruptedMissions } from "../missionLifecycle";
+import { newSpanId, newTraceId, recordSpan } from "../logger";
 const searoute = require("searoute-js");
 
 const ACTIVE_MISSION_TIMEOUT_MS = 120_000;
@@ -307,6 +308,17 @@ export class DroneDispatcher {
     }
 
     // Broadcast dispatch
+    recordSpan({
+      traceId: newTraceId(),
+      spanId: newSpanId(),
+      name: "mission.dispatch",
+      service: "deepsea-dispatcher",
+      correlationId: anomaly.reading?.readingId ?? inspectionId,
+      startedAt,
+      durationMs: 0,
+      status: "ok",
+      attributes: { inspectionId, droneId: drone.id, sensorId: anomaly.sensorId },
+    });
     sseManager.broadcast("drone_dispatch", {
       reason: "anomaly_detected",
       inspectionId,

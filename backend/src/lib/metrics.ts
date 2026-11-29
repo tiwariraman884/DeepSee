@@ -97,7 +97,7 @@ export async function collectInfrastructureSnapshot() {
          COUNT(*) FILTER (WHERE status IN ('dead', 'failed')) AS dead,
          COALESCE(SUM(attempts), 0) AS retries,
          EXTRACT(EPOCH FROM (now() - MIN(created_at) FILTER (WHERE status = 'pending'))) AS oldest_sec
-       FROM event_outbox***REMOVED***
+       FROM outbox_events***REMOVED***
     );
     if (ob) {
       outboxStats = {

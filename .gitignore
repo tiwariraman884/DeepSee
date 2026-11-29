@@ -8,6 +8,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+!.env.staging.example
 *.env
 .env.local
 .env.development.local
@@ -54,6 +55,7 @@ share/python-wheels/
 # Local databases and runtime data
 .data/
 **/.data/
+backups/
 *.sqlite
 *.sqlite3
 *.db
