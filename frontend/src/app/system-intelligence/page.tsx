@@ -35,6 +35,13 @@ interface IntelligenceSnapshot {
   performance: {
     intelligenceEndpointMs: number;
     database: { queryLatencyMs: number };
+    mlMonitoring?: {
+      totalInferences: number;
+      anomalyCount: number;
+      normalCount: number;
+      errorCount: number;
+      missingFeatureEvents: number;
+    };
   };
   models: {
     anomaly: {
@@ -168,6 +175,7 @@ function Counter({ label, value, sub }: { label: string; value: string; sub?: st
 
 export default function SystemIntelligencePage() {
   const [snap, setSnap] = useState<IntelligenceSnapshot | null>(null);
+  const [registry, setRegistry] = useState<any | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [detail, setDetail] = useState("");
   const [switching, setSwitching] = useState(false);
@@ -175,8 +183,14 @@ export default function SystemIntelligencePage() {
 
   const fetchSnapshot = useCallback(async () => {
     try {
-      const res = await fetch("/api/system/intelligence");
+      const [res, regRes] = await Promise.all([
+        fetch("/api/system/intelligence"),
+        fetch("/api/system/ml-registry").catch(() => null),
+      ]);
       const body = await res.json().catch(() => null);
+      if (regRes && regRes.ok) {
+        setRegistry(await regRes.json().catch(() => null));
+      }
       if (res.ok && body?.services) {
         setSnap(body as IntelligenceSnapshot);
         setState("ready");
@@ -742,6 +756,42 @@ export default function SystemIntelligencePage() {
               )}
             </div>
           </>
+        )}
+      </Section>
+
+      {/* ML Registry & Runtime Monitoring */}
+      <Section title="ML Registry & Runtime Monitoring">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          {[
+            { label: "Inferences", val: s.performance.mlMonitoring?.totalInferences ?? 0 },
+            { label: "Anomalies", val: s.performance.mlMonitoring?.anomalyCount ?? 0 },
+            { label: "Normal", val: s.performance.mlMonitoring?.normalCount ?? 0 },
+            { label: "Errors", val: s.performance.mlMonitoring?.errorCount ?? 0 },
+            { label: "Missing Features", val: s.performance.mlMonitoring?.missingFeatureEvents ?? 0 },
+          ].map((m) => (
+            <div key={m.label} className="rounded-lg border border-ocean-500/15 bg-ocean-500/5 p-3 text-center">
+              <p className="font-mono text-xl font-bold text-white tabular-nums">{m.val}</p>
+              <p className="mt-1 text-[11px] uppercase tracking-wide text-ocean-200/60">{m.label}</p>
+            </div>
+          ))}
+        </div>
+        {registry && (
+          <div className="mt-3 space-y-1.5 text-xs text-ocean-200/80">
+            <p>
+              Artifact SHA-256 Verification:{" "}
+              <span className={registry.allVerified ? "font-semibold text-emerald-300" : "font-semibold text-amber-300"}>
+                {String(registry.allVerified)}
+              </span>
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(registry.models ?? []).map((m: any) => (
+                <div key={m.modelId} className="rounded border border-ocean-500/15 bg-abyss-900/50 p-2.5">
+                  <p className="font-semibold text-white">{m.modelId} <span className="text-[11px] font-normal text-ocean-200/60">v{m.version}</span></p>
+                  <p className="text-[11px] text-ocean-200/70">{m.algorithm} · {m.verified ? "SHA-256 Verified" : m.status}</p>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </Section>
 

@@ -5,6 +5,7 @@
 :root {
   --background: #0f172a;
   --foreground: #f8fafc;
+  --font-inter: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 html {
