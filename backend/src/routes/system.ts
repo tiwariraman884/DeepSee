@@ -28,6 +28,8 @@ import { revokeDeviceCredential, rotateDeviceCredential, listDeviceCredentialSta
 import { loadAndVerifyModelRegistry } from "../lib/mlRegistry";
 import { getDeviceDiagnostics } from "../lib/deviceRegistry";
 import { visionPipeline } from "../lib/vision/pipeline";
+import { collectInfrastructureSnapshot } from "../lib/metrics";
+import { getRecentSpans } from "../lib/logger";
 
 const router = Router();
 
@@ -394,6 +396,17 @@ router.get("/ml-registry", requireAuth, (_req, res) => {
     return res.json(loadAndVerifyModelRegistry());
   } catch (err) {
     return res.status(500).json({ error: "Failed to load model registry" });
+  }
+});
+
+router.get("/observability", requireAuth, async (req, res) => {
+  try {
+    const correlationId = typeof req.query.correlationId === "string" ? req.query.correlationId : undefined;
+    const snapshot = await collectInfrastructureSnapshot();
+    const traces = getRecentSpans(correlationId).slice(-40);
+    return res.json({ snapshot, traces });
+  } catch (err) {
+    return res.status(500).json({ error: "Failed to collect observability snapshot" });
   }
 });
 

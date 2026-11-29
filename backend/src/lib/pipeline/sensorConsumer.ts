@@ -15,6 +15,7 @@ import {
 import { sseManager } from "../sseManager";
 import { dbExecute, dbQueryOne } from "../../db/adapter";
 import { normalizeProvenance } from "../provenance";
+import { logStructured, newSpanId, newTraceId, recordSpan } from "../logger";
 
 /**
  * Features the trained Isolation Forest requires. A reading missing any of
@@ -310,6 +311,24 @@ export class SensorConsumer {
     reading: SensorReadingEvent,
     mlResult: { score: number; latency_ms: number }
   ): void {
+    const corrId = reading.readingId ?? reading.sensorId;
+    recordSpan({
+      traceId: newTraceId(),
+      spanId: newSpanId(),
+      name: "outbox.ml_anomaly_broadcast",
+      service: "deepsea-worker",
+      correlationId: corrId,
+      startedAt: new Date().toISOString(),
+      durationMs: Math.round(mlResult.latency_ms ?? 0),
+      status: "ok",
+      attributes: { sensorId: reading.sensorId, score: mlResult.score, readingId: reading.readingId ?? null },
+    });
+    logStructured("info", "pipeline.anomaly_broadcast", {
+      correlationId: corrId,
+      sensorId: reading.sensorId,
+      readingId: reading.readingId ?? null,
+      latencyMs: mlResult.latency_ms,
+    });
     sseManager.broadcast("anomaly_alert", {
       id: ***REMOVED***alert-${Date.now()}***REMOVED***,
       sensorId: reading.sensorId,

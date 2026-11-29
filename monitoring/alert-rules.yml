@@ -1,0 +1,58 @@
+groups:
+  - name: deepsea-guardian-operational
+    rules:
+      - alert: DeepSeaBackendDown
+        expr: up{job="deepsea-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DeepSea backend metrics target unreachable"
+
+      - alert: DeepSeaPostgresDown
+        expr: deepsea_pg_up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL connectivity check failing"
+
+      - alert: DeepSeaApiHigh5xxRate
+        expr: sum(rate(deepsea_http_requests_total{status="5xx"}[5m])) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated HTTP 5xx error rate on DeepSea backend"
+
+      - alert: DeepSeaOutboxBacklog
+        expr: deepsea_outbox_events{status="pending"} > 50
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Growing transactional outbox pending backlog"
+
+      - alert: DeepSeaOutboxOldPending
+        expr: deepsea_outbox_oldest_pending_seconds > 120
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Oldest pending outbox event exceeds 120s"
+
+      - alert: DeepSeaOutboxDeadLetters
+        expr: deepsea_outbox_events{status="dead"} > 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dead-letter outbox events require admin review/redrive"
+
+      - alert: DeepSeaMlInferenceFailures
+        expr: increase(deepsea_ml_inferences_total{outcome="failure"}[5m]) >= 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Repeated ML inference failures detected"

@@ -49,6 +49,7 @@ services:
       - ESP32_DEVICE_KEYS=${ESP32_DEVICE_KEYS:-}
       - ESP32_DEVICE_KEY=${ESP32_DEVICE_KEY:-}
       - DEVICE_AUTH_REQUIRE_SIGNED=${DEVICE_AUTH_REQUIRE_SIGNED:-true}
+      - METRICS_TOKEN=${METRICS_TOKEN:-deepsea-local-metrics-token}
     volumes:
       - backend-data:/app/.data
     depends_on:
@@ -121,6 +122,33 @@ services:
       - "90"
       - --incremental-vacuum
     profiles: ["ops"]
+
+  # Optional local observability stack (bound to 127.0.0.1 only):
+  #   docker compose --profile monitoring up -d
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    profiles: ["monitoring"]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    ports:
+      - "127.0.0.1:3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set for monitoring profile}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    profiles: ["monitoring"]
 
 volumes:
   backend-data:

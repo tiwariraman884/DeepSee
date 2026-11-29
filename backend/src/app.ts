@@ -27,8 +27,11 @@ import helmet from "helmet";
 // Loads the repo-root .env first (see src/server.ts for why this import order matters).
 import "./lib/env";
 
-import { assertSafeProductionAuth } from "./lib/authMiddleware";
+import crypto from "crypto";
+import { assertSafeProductionAuth, requireAdmin } from "./lib/authMiddleware";
 import { rateLimit } from "./lib/rateLimit";
+import { logStructured, newSpanId, newTraceId, recordSpan, runWithTraceContext } from "./lib/logger";
+import { decrementActiveRequests, incrementActiveRequests, normalizeRouteTemplate, recordHttpRequest, renderPrometheusMetrics } from "./lib/metrics";
 
 import authRoutes from "./routes/auth";
 import dashboardRoutes from "./routes/dashboard";
@@ -92,9 +95,64 @@ export function createApp() {
 
   // API responses are live data; no-store stops the browser revalidating to 304,
   // which client fetches treat as a failure and leave the dashboard stale.
-  app.use("/api", (_req, res, next) => {
+  app.use("/api", (req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
-    next();
+    const reqId = String(req.headers["x-request-id"] || crypto.randomUUID());
+    const corrId = String(req.headers["x-correlation-id"] || reqId);
+    const traceHeader = String(req.headers["traceparent"] || "");
+    const traceMatch = traceHeader.match(/^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/i);
+    const traceId = traceMatch ? traceMatch[1] : newTraceId();
+    const spanId = newSpanId();
+    res.setHeader("X-Request-Id", reqId);
+    res.setHeader("X-Correlation-Id", corrId);
+    res.setHeader("X-Trace-Id", traceId);
+
+    const start = Date.now();
+    incrementActiveRequests();
+    res.on("finish", () => {
+      decrementActiveRequests();
+      const durationMs = Date.now() - start;
+      const routeTemplate = normalizeRouteTemplate(req.originalUrl || req.path);
+      recordHttpRequest(req.method, routeTemplate, res.statusCode, durationMs);
+      recordSpan({
+        traceId,
+        spanId,
+        parentSpanId: traceMatch ? traceMatch[2] : null,
+        name: ***REMOVED***${req.method} ${routeTemplate}***REMOVED***,
+        service: "deepsea-backend",
+        correlationId: corrId,
+        startedAt: new Date(start).toISOString(),
+        durationMs,
+        status: res.statusCode >= 500 ? "error" : "ok",
+        attributes: { method: req.method, route: routeTemplate, statusCode: res.statusCode },
+      });
+      if (routeTemplate !== "/api/metrics") {
+        logStructured(res.statusCode >= 500 ? "error" : "info", "http.request", {
+          requestId: reqId,
+          correlationId: corrId,
+          traceId,
+          method: req.method,
+          route: routeTemplate,
+          statusCode: res.statusCode,
+          durationMs,
+        });
+      }
+    });
+
+    runWithTraceContext({ requestId: reqId, correlationId: corrId, traceId, spanId }, () => next());
+  });
+
+  app.get("/api/metrics", async (req, res) => {
+    const metricsToken = process.env.METRICS_TOKEN?.trim();
+    const auth = req.headers.authorization;
+    if (metricsToken && auth === ***REMOVED***Bearer ${metricsToken}***REMOVED***) {
+      res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+      return res.send(await renderPrometheusMetrics());
+    }
+    return requireAdmin(req, res, async () => {
+      res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+      return res.send(await renderPrometheusMetrics());
+    });
   });
 
   // ─── Rate Limiting ─────────────────────────────────────────────────────────

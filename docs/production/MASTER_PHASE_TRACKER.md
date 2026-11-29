@@ -11,6 +11,7 @@
 | S05 | Production Security Engineering | **COMPLETE** | ***REMOVED***d3da886***REMOVED*** | Auth invalidation, RBAC fix, device lifecycle, audit logs, dep/container scans |
 | S06 | Production ML Engineering | **COMPLETE** | ***REMOVED***148dbef***REMOVED*** | Model registry SHA-256, eval baselines, Argo/species audit, UNESCO/Millero conversions, ML monitoring |
 | S07 | Production Mission Orchestration | **COMPLETE** | ***REMOVED***be0e949***REMOVED*** | Persistent mission lifecycle, atomic drone reservation, restart recovery, evidence model identity, RBAC cancel/retry |
-| S08 | Frontend Production Engineering | **COMPLETE** | pending | Offline fonts, grouped nav, ***REMOVED***/scientific-data***REMOVED***, ***REMOVED***/admin***REMOVED***, mission/ML UI, Playwright E2E ***REMOVED*** SSE ***REMOVED*** a11y (***REMOVED***17/17***REMOVED***) |
-| S09–S11 | Ops, Verification, Release | **PLANNED** | — | Sequenced per production roadmap |
+| S08 | Frontend Production Engineering | **COMPLETE** | ***REMOVED***f2978dd***REMOVED*** | Offline fonts, grouped nav, ***REMOVED***/scientific-data***REMOVED***, ***REMOVED***/admin***REMOVED***, mission/ML UI, Playwright E2E ***REMOVED*** SSE ***REMOVED*** a11y (***REMOVED***17/17***REMOVED***) |
+| S09 | Production Observability & Monitoring | **COMPLETE** | pending | Structured JSON logs ***REMOVED*** redaction, ***REMOVED***/api/metrics***REMOVED***, ***REMOVED***pg.Pool***REMOVED***/storage/outbox/ML/mission/SSE metrics, tracing, Prometheus***REMOVED***Grafana profile |
+| S10–S11 | Verification, Release | **PLANNED** | — | Sequenced per production roadmap |
 | FPC | Final Production Closure | **PLANNED** | — | Mandatory pre-S12 closure gate |

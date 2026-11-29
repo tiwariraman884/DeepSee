@@ -107,8 +107,27 @@ export class DroneDispatcher {
         (payload) => this.handleInspectionCompleted(payload)
       );
     }
+    void this.ensureSimulatedFleetSeeded().catch(() => {});
     void recoverInterruptedMissions().catch(() => {});
     console.log("[Pipeline] Drone dispatcher started");
+  }
+
+  /**
+   * FPC-034: Ensure fresh PostgreSQL installs have simulated drones available
+   * without requiring a separate manual seed call before first dispatch.
+   */
+  private async ensureSimulatedFleetSeeded(): Promise<void> {
+    const row = await dbQueryOne<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM drones");
+    if (Number(row?.cnt ?? 0) > 0) return;
+    const now = new Date().toISOString();
+    await dbExecute(
+      ***REMOVED***INSERT INTO drones (id, name, status, battery, lat, lng, depth, speed, region, last_update)
+       VALUES
+         ('drone_001', 'Sentinel-01', 'idle', 94, 36.75, -122.02, 0, 14, 'Pacific', $1),
+         ('drone_002', 'Nautilus-02', 'idle', 88, 36.85, -121.95, 0, 12, 'Pacific', $1)
+       ON CONFLICT (id) DO NOTHING***REMOVED***,
+      [now]
+    );
   }
 
   stop(): void {
