@@ -4,9 +4,9 @@ Public deployment status: *****REMOVED***PUBLIC_DEPLOYMENT_BLOCKED***REMOVED****
 
 | ID | Classification | Blocker Summary | Reference |
 |---|---|---|---|
-| **FPC-001** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | External credential rotation outside repo | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
-| **FPC-002** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Remote Git history remediation decision before push | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
-| **FPC-003** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Stabilization branch merge approval | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
+| **FPC-001** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | External credential rotation (Vercel / external Docker hosts) | ***REMOVED***EXTERNAL_CREDENTIAL_STATUS.md***REMOVED*** |
+| **FPC-002** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Remote ***REMOVED***main***REMOVED*** ***REMOVED***--force-with-lease=a572ea34...***REMOVED*** history replacement | ***REMOVED***REPOSITORY_REMEDIATION_PLAN.md***REMOVED*** |
+| **FPC-003** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Sanitized ***REMOVED***fix/critical-stabilization***REMOVED*** PR integration into cleaned ***REMOVED***main***REMOVED*** | ***REMOVED***REPOSITORY_REMEDIATION_PLAN.md***REMOVED*** |
 | **FPC-012** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Off-site encrypted backup target & KMS automation | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
 | **FPC-013** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | Controlled production database cutover execution | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |
 | **FPC-015** | ***REMOVED***OPERATOR_DEPENDENT***REMOVED*** | TLS, domain DNS, production secrets & public deploy approval | ***REMOVED***OPERATOR_ACTIONS.md***REMOVED*** |

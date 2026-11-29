@@ -1,0 +1,8 @@
+# Team Repository Migration Guide
+
+1. **Why rotation & rewrite were required:** Historical commits (***REMOVED***4bad035***REMOVED***–***REMOVED***df549a2***REMOVED***, ***REMOVED***c143bd6***REMOVED***, ***REMOVED***82b4c49***REMOVED***) contained hardcoded dev/seed credentials. Even after removal from ***REMOVED***HEAD***REMOVED***, Git history and clones retain them.
+2. **Save local uncommitted work first:** Run ***REMOVED***git status***REMOVED*** and ***REMOVED***git diff > ~/deepsea-wip.patch***REMOVED*** (or ***REMOVED***git stash push -u***REMOVED***) before touching your clone.
+3. **Fresh clone (recommended):** Once the operator publishes the sanitized history, move your old folder aside and run ***REMOVED***git clone https://github.com/tiwariraman884/DeepSee.git***REMOVED***.
+4. **Avoid reintroducing old commits:** Do **not** merge, cherry-pick, or push from pre-remediation local branches or old clones. Reapply only your clean diff (***REMOVED***git apply ~/deepsea-wip.patch***REMOVED***).
+5. **Reconfigure local secrets:** Copy ***REMOVED***.env.example***REMOVED*** / ***REMOVED***.env.staging.example***REMOVED*** to ***REMOVED***.env***REMOVED*** and ***REMOVED***frontend/.env.local***REMOVED***, generate new 64-char ***REMOVED***ADMIN_PASSWORD***REMOVED*** and ***REMOVED***AUTH_SECRET***REMOVED*** values, and re-seed your local database. Never commit ***REMOVED***.env***REMOVED*** or share secrets in Git/chat.
+6. **Verify:** Run ***REMOVED***node scripts/secret-scan.js --working-tree***REMOVED*** and ***REMOVED***npm test***REMOVED*** before committing; report any unexpected ***REMOVED***401***REMOVED***/***REMOVED***403***REMOVED*** access errors to the platform operator.
