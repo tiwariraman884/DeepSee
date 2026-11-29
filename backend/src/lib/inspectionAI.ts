@@ -67,6 +67,11 @@ export interface AiDetection {
   simulation: boolean;
   conservation?: string;
   frameFile?: string;
+  modelId?: string;
+  modelVersion?: string;
+  actualModel?: string;
+  modelFallback?: boolean;
+  limitation?: string;
 }
 
 /**
@@ -141,5 +146,10 @@ export async function analyseFrame(imageB64?: string, frameFile?: string): Promi
     simulation: true,
     conservation,
     frameFile: file ?? undefined,
+    modelId: typeof raw.modelId === "string" ? raw.modelId : undefined,
+    modelVersion: typeof raw.modelVersion === "string" ? raw.modelVersion : undefined,
+    actualModel: typeof raw.actualModel === "string" ? raw.actualModel : undefined,
+    modelFallback: typeof raw.fallback === "boolean" ? raw.fallback : undefined,
+    limitation: typeof raw.limitation === "string" ? raw.limitation : undefined,
   };
 }

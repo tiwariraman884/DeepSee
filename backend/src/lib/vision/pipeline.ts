@@ -359,12 +359,17 @@ export async function persistVisionEvidence(input: VisionEvidenceInput): Promise
   const evidenceId = ***REMOVED***ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}***REMOVED***;
   try {
     await dbExecute(
-      ***REMOVED***INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)***REMOVED***,
+      ***REMOVED***INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type, model_id, model_version, actual_model, model_fallback, limitation)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)***REMOVED***,
       [
         evidenceId, inspectionId, detection.kind, detection.label,
         normaliseConfidence(detection.confidence), detection.detail, capturedAt,
         frame.frameId, frame.sourceType,
+        detection.modelId ?? null,
+        detection.modelVersion ?? null,
+        detection.actualModel ?? null,
+        detection.modelFallback ?? false,
+        detection.limitation ?? null,
       ]
     );
   } catch {

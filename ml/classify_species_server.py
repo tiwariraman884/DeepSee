@@ -121,12 +121,18 @@ def main():
             if "," in b64_str:
                 b64_str = b64_str.split(",")[1]
 
-            img = Image.open(io.BytesIO(base64.b64decode(b64_str)))
+            img = Image.open(io.BytesIO(base64.b64decode(b64_str, validate=True)))
             species, conf = predict(img)
+            is_fallback = _kind != "torch"
             print(json.dumps({
                 "status": "success",
                 "species": species,
                 "confidence": conf,
+                "modelId": "species-classifier-rf-fallback" if is_fallback else "species-classifier-mobilenet",
+                "modelVersion": "1.0.0",
+                "actualModel": "random_forest_classifier" if is_fallback else "mobilenet_v3_small",
+                "fallback": is_fallback,
+                "limitation": "Random Forest fallback active without OOD rejection." if is_fallback else "Closed-set 23-class classifier; OOD calibration unverified.",
             }), flush=True)
 
         except Exception as exc:

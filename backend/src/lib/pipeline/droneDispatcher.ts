@@ -6,6 +6,7 @@ import { eventBus, TOPICS, AnomalyEvent, InspectionReadyEvent, InspectionComplet
 import { sseManager } from "../sseManager";
 import { dbExecute, dbQuery, dbQueryOne } from "../../db/adapter";
 import { selectDrone, MIN_BATTERY_PCT, formatEta } from "../droneSelection";
+import { reserveDroneAtomic, recoverInterruptedMissions } from "../missionLifecycle";
 const searoute = require("searoute-js");
 
 const ACTIVE_MISSION_TIMEOUT_MS = 120_000;
@@ -106,6 +107,7 @@ export class DroneDispatcher {
         (payload) => this.handleInspectionCompleted(payload)
       );
     }
+    void recoverInterruptedMissions().catch(() => {});
     console.log("[Pipeline] Drone dispatcher started");
   }
 
@@ -227,14 +229,15 @@ export class DroneDispatcher {
     // Generate maritime route
     const pathCoordinates = this.computeRoute(currentLat, currentLng, targetLat, targetLng);
 
-    // Mark drone active
+    // Atomically reserve drone before creating mission/inspection
     const startedAt = new Date().toISOString();
-    try {
-      await dbExecute("UPDATE drones SET status = 'active', last_update = $1 WHERE id = $2", [startedAt, drone.id]);
-    } catch { /* DB busy */ }
-
-    // Create inspection record
     const inspectionId = ***REMOVED***insp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}***REMOVED***;
+    const reserved = await reserveDroneAtomic(drone.id, inspectionId);
+    if (!reserved) {
+      console.warn(***REMOVED***[Pipeline] Drone ${drone.id} already reserved concurrently — skipping duplicate dispatch***REMOVED***);
+      return;
+    }
+
     this.activeInspection = { id: inspectionId, droneId: drone.id, startedAt: Date.now() };
 
     const alertId = ***REMOVED***alert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}***REMOVED***;
@@ -255,17 +258,29 @@ export class DroneDispatcher {
     }
 
     try {
+      const initialLog = [
+        {
+          from: "planned",
+          to: "en_route",
+          actorId: "system",
+          reason: selection.reason,
+          correlationId: anomaly.reading?.readingId ?? null,
+          at: startedAt,
+        },
+      ];
       await dbExecute(
         ***REMOVED***INSERT INTO drone_inspections
-         (id, drone_id, drone_name, alert_id, sensor_id, sensor_name, phase, eta_seconds, progress,
-          target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km, source_reading_id)
-         VALUES ($1, $2, $3, $4, $5, $6, 'en_route', $7, 0, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16)
+         (id, drone_id, drone_name, alert_id, sensor_id, sensor_name, phase, lifecycle_state, eta_seconds, progress,
+          target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km, source_reading_id, correlation_id, transition_log)
+         VALUES ($1, $2, $3, $4, $5, $6, 'en_route', 'en_route', $7, 0, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18::jsonb)
          ON CONFLICT DO NOTHING***REMOVED***,
         [
           inspectionId, drone.id, drone.name, alertId, anomaly.sensorId, anomaly.sensorName,
           selection.etaSeconds, targetLat, targetLng, currentLat, currentLng,
           JSON.stringify(pathCoordinates), startedAt, selection.reason, selection.distanceKm,
           anomaly.reading?.readingId ?? null,
+          anomaly.reading?.readingId ?? null,
+          JSON.stringify(initialLog),
         ]
       );
     } catch (inspErr: any) {

@@ -9,6 +9,7 @@ import { visionPipeline, persistVisionEvidence } from "../vision/pipeline";
 import { ensureVisionSource } from "../vision/runtime";
 import { VisionSourceType } from "../vision/types";
 import { normaliseConfidence } from "../confidence";
+import { transitionMissionState } from "../missionLifecycle";
 
 const THREAT_LIBRARY = [
   { kind: "oil_film", label: "Oil/Chemical Film", confidence: 0.91, detail: "Iridescent surface sheen consistent with hydrocarbon contamination" },
@@ -91,7 +92,9 @@ export class InspectionSimulator {
       timestamp: new Date().toISOString(),
     });
 
-    void dbExecute("UPDATE drone_inspections SET phase = 'arrived', progress = 100 WHERE id = $1", [inspectionId]).catch(() => {});
+    const transitionChain = transitionMissionState({ inspectionId, toState: "arrived", actorId: "system" }).catch(() => {
+      return dbExecute("UPDATE drone_inspections SET phase = 'arrived', progress = 100 WHERE id = $1", [inspectionId]).catch(() => {});
+    });
 
     // Generate findings
     const score = Math.abs(anomalyScore ?? 0.5);
@@ -115,7 +118,11 @@ export class InspectionSimulator {
     this.trackTimer(setTimeout(() => emitProgress(20, "Sonar sweep"), 1200));
     this.trackTimer(setTimeout(() => emitProgress(40, "Camera scan"), 2400));
 
-    void dbExecute("UPDATE drone_inspections SET phase = 'inspecting' WHERE id = $1", [inspectionId]).catch(() => {});
+    void transitionChain.then(() =>
+      transitionMissionState({ inspectionId, toState: "inspecting", actorId: "system" }).catch(() => {
+        void dbExecute("UPDATE drone_inspections SET phase = 'inspecting' WHERE id = $1", [inspectionId]).catch(() => {});
+      })
+    );
 
     // AI frame analysis — routed through the shared vision pipeline with a
     // SIMULATED source frame. Same random sample flow as before (behavior
@@ -175,6 +182,13 @@ export class InspectionSimulator {
     findings: { kind: string; label: string; confidence: number; detail: string }[],
     targetLat: number, targetLng: number
   ): Promise<void> {
+    try {
+      await transitionMissionState({ inspectionId, toState: "complete", actorId: "system" });
+    } catch {
+      // Do not overwrite cancelled/failed missions or emit duplicate completion events.
+      return;
+    }
+
     const completedAt = new Date().toISOString();
     sseManager.broadcast("inspection_progress", { inspectionId, droneId, progress: 100, label: "Inspection complete", timestamp: completedAt });
 

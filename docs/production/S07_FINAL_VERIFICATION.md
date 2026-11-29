@@ -1,0 +1,19 @@
+# DeepSea Guardian — S07 Final Verification Report
+
+**Phase:** S07 — Production Mission Orchestration  
+**Status:** ***REMOVED***S07_COMPLETE***REMOVED***  
+**Branch:** ***REMOVED***fix/critical-stabilization***REMOVED***  
+**S06 Baseline Commit:** ***REMOVED***148dbef***REMOVED***
+
+## Acceptance Matrix (***REMOVED***S07-01***REMOVED***–***REMOVED***S07-08***REMOVED***)
+
+| ID | Criterion | Status | Empirical Evidence |
+|---|---|---|---|
+| **S07-01** | Persistent incident & mission lifecycle | **PASS** | ***REMOVED***005_s07_mission_lifecycle.sql***REMOVED***, ***REMOVED***missionLifecycle.ts***REMOVED***, ***REMOVED***s07MissionOrchestration.test.ts***REMOVED*** (transition log, invalid ***REMOVED***409***REMOVED*** rejection, duplicate idempotency) |
+| **S07-02** | Drone selection & concurrency constraints | **PASS** | ***REMOVED***reserveDroneAtomic()***REMOVED*** verified in ***REMOVED***s07MissionOrchestration.test.ts***REMOVED*** (***REMOVED***Promise.all***REMOVED*** concurrent reservation allows 1 winner) & ***REMOVED***droneSelection.test.ts***REMOVED*** |
+| **S07-03** | Simulated dispatch, progress & restart recovery | **PASS** | ***REMOVED***recoverInterruptedMissions()***REMOVED*** transitions stuck active missions to ***REMOVED***failed***REMOVED*** and releases drone (***REMOVED***status='idle'***REMOVED***); ***REMOVED***e2e.test.ts***REMOVED*** (***REMOVED***55.48s***REMOVED***) |
+| **S07-04** | Inspection evidence & active model identity | **PASS** | ***REMOVED***inspection_evidence***REMOVED*** stores ***REMOVED***model_id***REMOVED***, ***REMOVED***model_version***REMOVED***, ***REMOVED***actual_model***REMOVED***, ***REMOVED***model_fallback***REMOVED***, ***REMOVED***limitation***REMOVED***; ***REMOVED***ml/app.py***REMOVED*** returns ***REMOVED***400***REMOVED*** on bad base64/corrupt image (***REMOVED***FPC-027***REMOVED***); RF fallback preserved (***REMOVED***FPC-028***REMOVED*** ***REMOVED***OPEN***REMOVED***) |
+| **S07-05** | Incident report integrity & PDF generation | **PASS** | ***REMOVED***s07MissionOrchestration.test.ts***REMOVED*** verifies JSON evidence model metadata, honest disclosure, and ***REMOVED***%PDF-***REMOVED*** output |
+| **S07-06** | Authorization, cancellation & failure recovery | **PASS** | ***REMOVED***routes/missions.ts***REMOVED*** enforces ***REMOVED***requireAuth***REMOVED*** ***REMOVED*** ***REMOVED***admin***REMOVED***/***REMOVED***operator***REMOVED*** RBAC (***REMOVED***403***REMOVED*** for ***REMOVED***viewer***REMOVED***), ***REMOVED***recordAuditEvent***REMOVED***, and drone release on ***REMOVED***cancelled***REMOVED***/***REMOVED***failed***REMOVED*** |
+| **S07-07** | Complete PostgreSQL & Docker mission E2E | **PASS** | Docker ***REMOVED***deepsea-s07***REMOVED***: ***REMOVED***/api/ready***REMOVED*** (***REMOVED***200***REMOVED***, ***REMOVED***migrationsApplied=5***REMOVED***), ***REMOVED***/***REMOVED***, ***REMOVED***/dashboard***REMOVED***, ***REMOVED***/reports***REMOVED*** (***REMOVED***200***REMOVED***), ***REMOVED***/api/system/ml-registry***REMOVED*** (***REMOVED***200***REMOVED***, ***REMOVED***allVerified=true***REMOVED***), signed v2 ***REMOVED***POST /api/sensors/ingest***REMOVED*** (***REMOVED***202***REMOVED***) & duplicate (***REMOVED***200***REMOVED***), ***REMOVED***ml/app.py***REMOVED*** ***REMOVED***400***REMOVED*** checks; browser SSE DOM deferred to S08 (***REMOVED***FPC-022***REMOVED***) |
+| **S07-08** | Regression, docs & FPC register updated | **PASS** | Backend ***REMOVED***tsc --noEmit***REMOVED*** (0), PG Jest ***REMOVED***27/27***REMOVED*** suites ***REMOVED***223/223***REMOVED*** tests without ***REMOVED***--forceExit***REMOVED***, frontend ***REMOVED***tsc***REMOVED*** ***REMOVED*** ***REMOVED***36/36***REMOVED*** tests, secret scan clean (***REMOVED***0***REMOVED***) |
