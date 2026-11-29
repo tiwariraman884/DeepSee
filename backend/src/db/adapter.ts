@@ -176,6 +176,16 @@ export async function withDbTransaction<T>(fn: (tx: TxClient) => Promise<T>): Pr
 }
 
 export async function initDatabase(): Promise<void> {
+  if (
+    !process.env.JEST_WORKER_ID &&
+    process.env.NODE_ENV === "production" &&
+    !isPostgresEnabled() &&
+    process.env.ALLOW_SQLITE_IN_PRODUCTION !== "true"
+  ) {
+    throw new Error(
+      "Production requires PostgreSQL (DATABASE_URL or PGHOST); silent SQLite fallback is disabled"
+    );
+  }
   if (isPostgresEnabled()) {
     await runPgMigrations();
     return;

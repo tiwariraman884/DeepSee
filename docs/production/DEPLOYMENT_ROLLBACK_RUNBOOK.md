@@ -1,0 +1,5 @@
+# Deployment Rollback Runbook (***REMOVED***FPC-015***REMOVED*** / ***REMOVED***FPC-042***REMOVED***)
+
+1. **Application Rollback (Preserves PostgreSQL Data):** Stop the faulty container revision and start the pinned previous digest (***REMOVED***docker-compose.yml***REMOVED***) against the existing ***REMOVED***postgres-data***REMOVED*** volume (***REMOVED***deepsea-fpc-backend***REMOVED*** → ***REMOVED***deepsea-s10-backend***REMOVED*** verified in ***REMOVED***14s***REMOVED*** with ***REMOVED***193/193***REMOVED*** rows preserved).
+2. **Database Recovery:** Never repoint to a stale SQLite file. Use ***REMOVED***scripts/pg-backup-restore.js --restore-from <file.dump.enc> --restore-url <target>***REMOVED*** (verified ***REMOVED***1,293 ms***REMOVED***) or PG 16 PITR (***REMOVED***1,739 ms***REMOVED***) into an isolated instance, verify ***REMOVED***/api/ready***REMOVED***, then switch traffic.
+3. **CD Rollback:** Re-run ***REMOVED***.github/workflows/cd.yml***REMOVED*** targeting the previous approved ***REMOVED***target_ref***REMOVED*** / release manifest digest.

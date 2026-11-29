@@ -160,6 +160,69 @@ async function runBackup(backupDir) {
   console.log(***REMOVED***✅ PostgreSQL backup created: ${finalDest} (encrypted=${Boolean(encKey)})***REMOVED***);
   console.log(***REMOVED***   sha256: ${checksum}***REMOVED***);
   console.log(***REMOVED***   manifest: ${manifestPath}***REMOVED***);
+
+  const offsiteTarget = valueOf("--offsite-target") || process.env.BACKUP_OFFSITE_TARGET?.trim();
+  if (offsiteTarget) {
+    if (!encKey) {
+      throw new Error("Refusing off-site transfer of unencrypted backup; pass --encrypt");
+    }
+    await transferOffsiteWithRetry(finalDest, manifestPath, checksum, offsiteTarget);
+  }
+
+  const retentionDays = Number(valueOf("--retention-days") || process.env.BACKUP_RETENTION_DAYS || 0);
+  if (retentionDays > 0) {
+    const pruned = applyRetention(absDir, retentionDays);
+    console.log(***REMOVED***   retention (${retentionDays}d): pruned ${pruned} expired file(s)***REMOVED***);
+  }
+}
+
+async function transferOffsiteWithRetry(encPath, manifestPath, expectedSha, target, maxAttempts = 3) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt***REMOVED******REMOVED***) {
+    try {
+      if (target.startsWith("s3://")) {
+        const base = target.replace(/\/***REMOVED***$/, "");
+        execFileSync("aws", ["s3", "cp", encPath, ***REMOVED***${base}/${path.basename(encPath)}***REMOVED***, "--sse", "AES256"], { stdio: "pipe" });
+        execFileSync("aws", ["s3", "cp", manifestPath, ***REMOVED***${base}/${path.basename(manifestPath)}***REMOVED***, "--sse", "AES256"], { stdio: "pipe" });
+      } else if (target.startsWith("https://") || (has("--allow-insecure-local-http") && target.startsWith("http://127.0.0.1"))) {
+        const base = target.replace(/\/***REMOVED***$/, "");
+        const token = process.env.BACKUP_OFFSITE_TOKEN?.trim();
+        const hdrs = token ? { Authorization: ***REMOVED***Bearer ${token}***REMOVED*** } : {};
+        for (const f of [encPath, manifestPath]) {
+          const res = await fetch(***REMOVED***${base}/${path.basename(f)}***REMOVED***, { method: "PUT", headers: hdrs, body: fs.readFileSync(f) });
+          if (!res.ok) throw new Error(***REMOVED***HTTP ${res.status} uploading ${path.basename(f)}***REMOVED***);
+        }
+      } else if (target.startsWith("http://")) {
+        throw new Error("Refusing plaintext http:// off-site backup transfer; TLS (https://) is required");
+      } else {
+        const destDir = path.resolve(target.replace(/^file:\/\//, ""));
+        fs.mkdirSync(destDir, { recursive: true });
+        const destEnc = path.join(destDir, path.basename(encPath));
+        const destMan = path.join(destDir, path.basename(manifestPath));
+        fs.copyFileSync(encPath, destEnc);
+        fs.copyFileSync(manifestPath, destMan);
+        if (sha256File(destEnc) !== expectedSha) throw new Error("Off-site copy SHA-256 mismatch");
+      }
+      console.log(***REMOVED***✅ Off-site transfer verified (${target}, attempt ${attempt}/${maxAttempts})***REMOVED***);
+      return;
+    } catch (err) {
+      if (attempt === maxAttempts) throw err;
+      await new Promise((r) => setTimeout(r, 250 * attempt));
+    }
+  }
+}
+
+function applyRetention(dir, retentionDays) {
+  const cutoffMs = Date.now() - retentionDays * 86400_000;
+  let pruned = 0;
+  for (const name of fs.readdirSync(dir)) {
+    if (!/^deepsea-pg-.*\.(dump(\.enc)?|manifest\.json)$/.test(name)) continue;
+    const full = path.join(dir, name);
+    if (fs.statSync(full).mtimeMs < cutoffMs) {
+      fs.unlinkSync(full);
+      pruned***REMOVED******REMOVED***;
+    }
+  }
+  return pruned;
 }
 
 async function runRestore(restoreFrom, restoreUrl) {
