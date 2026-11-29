@@ -285,6 +285,33 @@ function runMigrations(db: any): void {
   addColumn("drone_inspections", "source_reading_id TEXT");
   try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_source_reading ON alerts(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
   try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_inspections_source_reading ON drone_inspections(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
+  addColumn("users", "password_changed_at TEXT");
+  db.exec(***REMOVED***
+    CREATE TABLE IF NOT EXISTS device_credentials (
+      device_id         TEXT PRIMARY KEY,
+      sensor_id         TEXT NOT NULL,
+      status            TEXT NOT NULL DEFAULT 'active',
+      key_version       INTEGER NOT NULL DEFAULT 1,
+      active_key_hash   TEXT,
+      previous_key_hash TEXT,
+      grace_until       TEXT,
+      rotated_at        TEXT,
+      revoked_at        TEXT,
+      updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      occurred_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      actor_id       TEXT,
+      actor_type     TEXT NOT NULL,
+      action         TEXT NOT NULL,
+      target_type    TEXT,
+      target_id      TEXT,
+      outcome        TEXT NOT NULL,
+      correlation_id TEXT,
+      metadata       TEXT NOT NULL DEFAULT '{}'
+    );
+  ***REMOVED***);
 
   // ── S03 Provenance columns & dataset/replay tables ────────────────────────
   addColumn("sensor_readings", "source_origin TEXT NOT NULL DEFAULT 'DEMO'");

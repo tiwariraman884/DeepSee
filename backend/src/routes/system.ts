@@ -23,6 +23,8 @@ import { mlWorker } from "../lib/mlWorker";
 import { getMlInferenceStats, getPipelineStats } from "../lib/runtimeMetrics";
 import { getDroneDispatcher, getPipelineBackpressureStats, isSensorPipelineActive, kickOutboxWorker } from "../lib/sensorPipeline";
 import { getOutboxStats, redriveDeadOutboxEvent } from "../db/outbox";
+import { listAuditEvents, recordAuditEvent } from "../lib/auditLog";
+import { revokeDeviceCredential, rotateDeviceCredential, listDeviceCredentialStates, sha256Hex } from "../lib/deviceAuth";
 import { getDeviceDiagnostics } from "../lib/deviceRegistry";
 import { visionPipeline } from "../lib/vision/pipeline";
 
@@ -318,7 +320,71 @@ router.post("/outbox/:id/redrive", requireAdmin, async (req, res) => {
     return res.status(404).json({ error: "Dead outbox event not found" });
   }
   kickOutboxWorker();
+  await recordAuditEvent({
+    actorId: (req as any).user?.id,
+    actorType: "admin",
+    action: "outbox.redrive",
+    targetType: "outbox_event",
+    targetId: String(id),
+    outcome: "success",
+  });
   return res.json({ status: "requeued", id });
+});
+
+router.get("/audit-logs", requireAdmin, async (req, res) => {
+  try {
+    const limit = Number(req.query.limit ?? 50) || 50;
+    const logs = await listAuditEvents(limit);
+    return res.json({ logs });
+  } catch {
+    return res.status(500).json({ error: "Failed to load audit logs" });
+  }
+});
+
+router.get("/devices", requireAdmin, async (_req, res) => {
+  const devices = await listDeviceCredentialStates();
+  return res.json({ devices });
+});
+
+router.post("/devices/:id/revoke", requireAdmin, async (req, res) => {
+  const deviceId = String(req.params.id ?? "").trim();
+  if (!deviceId) return res.status(400).json({ error: "deviceId required" });
+  await revokeDeviceCredential(deviceId);
+  await recordAuditEvent({
+    actorId: (req as any).user?.id,
+    actorType: "admin",
+    action: "device.revoke",
+    targetType: "device",
+    targetId: deviceId,
+    outcome: "success",
+  });
+  return res.json({ status: "revoked", deviceId });
+});
+
+router.post("/devices/:id/rotate", requireAdmin, async (req, res) => {
+  const deviceId = String(req.params.id ?? "").trim();
+  const newKey = typeof req.body?.newKey === "string" ? req.body.newKey.trim() : "";
+  const oldKey = typeof req.body?.oldKey === "string" ? req.body.oldKey.trim() : "";
+  const graceSeconds = Number(req.body?.graceSeconds ?? 300) || 300;
+  if (!deviceId || newKey.length < 8) {
+    return res.status(400).json({ error: "deviceId and newKey (min 8 chars) required" });
+  }
+  await rotateDeviceCredential({
+    deviceId,
+    newKeyHash: sha256Hex(newKey),
+    previousKeyHash: oldKey ? sha256Hex(oldKey) : null,
+    graceSeconds,
+  });
+  await recordAuditEvent({
+    actorId: (req as any).user?.id,
+    actorType: "admin",
+    action: "device.rotate",
+    targetType: "device",
+    targetId: deviceId,
+    outcome: "success",
+    metadata: { graceSeconds },
+  });
+  return res.json({ status: "rotated", deviceId, graceSeconds });
 });
 
 export default router;

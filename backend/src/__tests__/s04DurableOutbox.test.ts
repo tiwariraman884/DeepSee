@@ -232,7 +232,6 @@ describePg("S04 Durable Event Processing (PostgreSQL 16)", () => {
     await pgExecute("DELETE FROM outbox_events");
     await dbExecute("DELETE FROM sensor_readings WHERE reading_id = 's04-ml-retry-1'");
 
-    initSensorPipeline();
     const reading = {
       readingId: "s04-ml-retry-1",
       sensorId: "sensor_001",
@@ -246,6 +245,7 @@ describePg("S04 Durable Event Processing (PostgreSQL 16)", () => {
       source: "simulated" as const,
     };
 
+    // Enqueue before starting pipeline so setImmediate drain processes it cleanly
     await withPgTransaction(async (client) => {
       await enqueueOutboxEvent(client, {
         eventKey: "s04-ml-retry-evt-1",
@@ -265,6 +265,8 @@ describePg("S04 Durable Event Processing (PostgreSQL 16)", () => {
       message: "simulated transient ML outage",
     });
 
+    initSensorPipeline();
+    await new Promise((r) => setTimeout(r, 100));
     await processOutboxOnce();
     spy.mockRestore();
 

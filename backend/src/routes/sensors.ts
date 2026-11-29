@@ -255,7 +255,7 @@ router.post("/ingest", ingestAuth, validate(sensorIngestSchema), async (req, res
     const outcome = await withDbTransaction(async (tx) => {
       if (device?.pendingNonce) {
         const pn = device.pendingNonce;
-        await tx.execute("DELETE FROM device_nonces WHERE expires_at < $1", [pn.nowSec]);
+        await tx.execute("DELETE FROM device_nonces WHERE expires_at < $1", [pn.nowSec - 60]);
         try {
           await tx.execute(
             "INSERT INTO device_nonces (device_id, nonce, created_at, expires_at) VALUES ($1, $2, $3, $4)",

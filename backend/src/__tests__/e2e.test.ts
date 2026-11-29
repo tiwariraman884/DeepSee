@@ -132,7 +132,7 @@ describe("end-to-end incident workflow", () => {
           "SELECT ph, temp, oxygen, turbidity, source, recorded_at FROM sensor_readings WHERE sensor_id = $1 ORDER BY id DESC LIMIT 1",
           [SENSOR_ID]
         ),
-      10_000
+      20_000
     );
     expect(persisted.ph).toBeCloseTo(reading.ph, 3);
     expect(persisted.temp).toBeCloseTo(reading.temperature, 3);

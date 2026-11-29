@@ -1,0 +1,7 @@
+# DeepSea Guardian — Authentication & Session Security (S05-01)
+
+- **Password Hashing:** ***REMOVED***bcryptjs***REMOVED*** (***REMOVED***10***REMOVED*** rounds) via ***REMOVED***auth.ts***REMOVED***. Legacy SHA-256 hashes (if any remain from pre-Gate A fixtures) are transparently upgraded to bcrypt upon successful login.
+- **Session Tokens:** HS256 JWT signed with ***REMOVED***AUTH_SECRET***REMOVED*** / ***REMOVED***SESSION_SECRET***REMOVED*** (fail-closed startup if missing), mandatory ***REMOVED***exp***REMOVED*** (***REMOVED***7d***REMOVED***), ***REMOVED***iat***REMOVED*** issued on login/signup/password change.
+- **Session Invalidation:** ***REMOVED***POST /api/auth/change-password***REMOVED*** (***REMOVED***requireAuth***REMOVED***) verifies ***REMOVED***currentPassword***REMOVED***, updates ***REMOVED***password_hash***REMOVED*** and ***REMOVED***password_changed_at***REMOVED***, and re-issues a fresh session token. ***REMOVED***requireAuth***REMOVED*** rejects any JWT whose ***REMOVED***iat * 1000 < users.password_changed_at***REMOVED***.
+- **Cookie Policy:** ***REMOVED***httpOnly: true***REMOVED***, ***REMOVED***sameSite: "lax"***REMOVED***, ***REMOVED***secure: process.env.NODE_ENV === "production"***REMOVED***, ***REMOVED***path: "/"***REMOVED***.
+- **Audit Events:** ***REMOVED***auth.login.failed***REMOVED***, ***REMOVED***auth.login.admin***REMOVED***, ***REMOVED***auth.signup***REMOVED***, ***REMOVED***auth.password_change***REMOVED*** persisted to ***REMOVED***audit_logs***REMOVED*** without credentials.

@@ -27,7 +27,7 @@
  */
 import type { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
-import { dbExecute } from "../db/adapter";
+import { dbExecute, dbQuery, dbQueryOne } from "../db/adapter";
 
 export interface PendingNonceReservation {
   deviceId: string;
@@ -71,6 +71,89 @@ function parseDeviceKeys(): Map<string, DeviceCredential> {
   const single = (process.env.ESP32_DEVICE_KEY ?? "").trim();
   if (single && !map.has("esp32_001")) map.set("esp32_001", { key: single, sensorId: "esp32_001" });
   return map;
+}
+
+function parseRotatingKeys(): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  const raw = (process.env.ESP32_ROTATING_KEYS ?? "").trim();
+  for (const pair of raw.split(",")) {
+    const [idRaw, keyRaw] = pair.split(":");
+    const id = idRaw?.trim();
+    const key = keyRaw?.trim();
+    if (id && key) {
+      const list = map.get(id) ?? [];
+      list.push(key);
+      map.set(id, list);
+    }
+  }
+  return map;
+}
+
+function isEnvRevokedDevice(deviceId: string): boolean {
+  const revoked = (process.env.ESP32_REVOKED_DEVICES ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return revoked.includes(deviceId);
+}
+
+export async function isDeviceRevoked(deviceId: string): Promise<boolean> {
+  if (isEnvRevokedDevice(deviceId)) return true;
+  try {
+    const row = await dbQueryOne<{ status: string }>(
+      ***REMOVED***SELECT status FROM device_credentials WHERE device_id = $1***REMOVED***,
+      [deviceId]
+    );
+    return row?.status === "revoked";
+  } catch {
+    return false;
+  }
+}
+
+export async function revokeDeviceCredential(deviceId: string): Promise<void> {
+  const now = new Date().toISOString();
+  await dbExecute(
+    ***REMOVED***INSERT INTO device_credentials (device_id, sensor_id, status, revoked_at, updated_at)
+     VALUES ($1, $1, 'revoked', $2, $2)
+     ON CONFLICT (device_id) DO UPDATE SET status = 'revoked', revoked_at = $2, updated_at = $2***REMOVED***,
+    [deviceId, now]
+  );
+}
+
+export async function rotateDeviceCredential(params: {
+  deviceId: string;
+  sensorId?: string;
+  newKeyHash: string;
+  previousKeyHash?: string | null;
+  graceSeconds?: number;
+}): Promise<void> {
+  const now = new Date();
+  const graceUntil = new Date(now.getTime() ***REMOVED*** (params.graceSeconds ?? 300) * 1000).toISOString();
+  await dbExecute(
+    ***REMOVED***INSERT INTO device_credentials
+       (device_id, sensor_id, status, key_version, active_key_hash, previous_key_hash, grace_until, rotated_at, updated_at)
+     VALUES ($1, $2, 'active', 2, $3, $4, $5, $6, $6)
+     ON CONFLICT (device_id) DO UPDATE SET
+       status = 'active',
+       key_version = device_credentials.key_version ***REMOVED*** 1,
+       active_key_hash = EXCLUDED.active_key_hash,
+       previous_key_hash = COALESCE(EXCLUDED.previous_key_hash, device_credentials.active_key_hash),
+       grace_until = EXCLUDED.grace_until,
+       rotated_at = EXCLUDED.rotated_at,
+       updated_at = EXCLUDED.updated_at***REMOVED***,
+    [params.deviceId, params.sensorId ?? params.deviceId, params.newKeyHash, params.previousKeyHash ?? null, graceUntil, now.toISOString()]
+  );
+}
+
+export async function listDeviceCredentialStates(): Promise<any[]> {
+  try {
+    return await dbQuery<any>(
+      ***REMOVED***SELECT device_id, sensor_id, status, key_version, grace_until, rotated_at, revoked_at, updated_at
+       FROM device_credentials ORDER BY device_id ASC***REMOVED***
+    );
+  } catch {
+    return [];
+  }
 }
 
 /** Constant-time string comparison (length-safe). */
@@ -215,8 +298,19 @@ export async function deviceAuth(req: Request, res: Response, next: NextFunction
       return;
     }
 
+    if (await isDeviceRevoked(deviceId)) {
+      res.status(403).json({ error: "Device credential has been revoked", code: "DEVICE_REVOKED" });
+      return;
+    }
+
     const configured = parseDeviceKeys().get(deviceId);
-    if (!configured) {
+    const candidateKeys: string[] = [];
+    if (configured) candidateKeys.push(configured.key);
+    for (const rk of parseRotatingKeys().get(deviceId) ?? []) {
+      if (!candidateKeys.includes(rk)) candidateKeys.push(rk);
+    }
+
+    if (candidateKeys.length === 0) {
       res.status(403).json({ error: "Invalid device credentials", code: "INVALID_DEVICE_SIGNATURE" });
       return;
     }
@@ -235,12 +329,12 @@ export async function deviceAuth(req: Request, res: Response, next: NextFunction
       bodySha256: sha256Hex(rawBody),
     });
 
-    const expectedSig = crypto
-      .createHmac("sha256", configured.key)
-      .update(canonical, "utf8")
-      .digest("hex");
+    const sigMatched = /^[a-f0-9]{64}$/i.test(sigHeader) && candidateKeys.some((k) => {
+      const expectedSig = crypto.createHmac("sha256", k).update(canonical, "utf8").digest("hex");
+      return secretsEqual(sigHeader.toLowerCase(), expectedSig);
+    });
 
-    if (!/^[a-f0-9]{64}$/i.test(sigHeader) || !secretsEqual(sigHeader.toLowerCase(), expectedSig)) {
+    if (!sigMatched) {
       res.status(403).json({ error: "Invalid device signature", code: "INVALID_DEVICE_SIGNATURE" });
       return;
     }
@@ -257,7 +351,7 @@ export async function deviceAuth(req: Request, res: Response, next: NextFunction
 
     if (!deferNonceToIngest) {
       try {
-        await dbExecute("DELETE FROM device_nonces WHERE expires_at < $1", [nowSec]);
+        await dbExecute("DELETE FROM device_nonces WHERE expires_at < $1", [nowSec - 60]);
         await dbExecute(
           "INSERT INTO device_nonces (device_id, nonce, created_at, expires_at) VALUES ($1, $2, $3, $4)",
           [deviceId, nonceHeader, nowSec, tsSec ***REMOVED*** windowSec]
@@ -278,7 +372,7 @@ export async function deviceAuth(req: Request, res: Response, next: NextFunction
     (req as any).device = {
       kind: "device",
       deviceId,
-      sensorId: configured.sensorId,
+      sensorId: configured?.sensorId ?? deviceId,
       protocol: "v2",
       ...(deferNonceToIngest ? { pendingNonce } : {}),
     } satisfies DeviceIdentity;
@@ -287,6 +381,10 @@ export async function deviceAuth(req: Request, res: Response, next: NextFunction
   }
 
   // ── Protocol v1 (legacy X-Device-Key) ─────────────────────────────────────
+  if (await isDeviceRevoked(deviceId)) {
+    res.status(403).json({ error: "Device credential has been revoked", code: "DEVICE_REVOKED" });
+    return;
+  }
   if (!keyHeader) {
     res.status(401).json({ error: "Device credentials required", code: "DEVICE_AUTH_MISSING" });
     return;

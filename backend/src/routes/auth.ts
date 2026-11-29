@@ -5,7 +5,8 @@ import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
 import { validate } from "../lib/validate";
 import { loginSchema, signupSchema, profilePatchSchema } from "../lib/validation";
-import { requireAuth } from "../lib/authMiddleware"
+import { requireAuth } from "../lib/authMiddleware";
+import { recordAuditEvent } from "../lib/auditLog";
 
 const router = Router();
 
@@ -60,13 +61,27 @@ router.post("/login", validate(loginSchema), async (req, res) => {
 
   try {
     const user = await dbQueryOne<any>("SELECT * FROM users WHERE LOWER(email) = LOWER($1)", [email]);
-    if (!user) return res.status(401).json({ error: { message: "Invalid email or password." } });
+    if (!user) {
+      await recordAuditEvent({ actorType: "anonymous", action: "auth.login.failed", targetType: "user", targetId: email, outcome: "failure" });
+      return res.status(401).json({ error: { message: "Invalid email or password." } });
+    }
 
     const storedHash = user.password_hash ?? user.password ?? "";
     const valid = await verifyPassword(password, storedHash);
-    if (!valid) return res.status(401).json({ error: { message: "Invalid email or password." } });
+    if (!valid) {
+      await recordAuditEvent({ actorId: user.id, actorType: user.role === "admin" ? "admin" : "user", action: "auth.login.failed", targetType: "user", targetId: user.id, outcome: "failure" });
+      return res.status(401).json({ error: { message: "Invalid email or password." } });
+    }
+
+    if (!storedHash.startsWith("$2")) {
+      const upgraded = await hashPassword(password);
+      await dbExecute("UPDATE users SET password_hash = $1, password = '' WHERE id = $2", [upgraded, user.id]);
+    }
 
     issueToken(res, user);
+    if (user.role === "admin") {
+      await recordAuditEvent({ actorId: user.id, actorType: "admin", action: "auth.login.admin", targetType: "user", targetId: user.id, outcome: "success" });
+    }
     return res.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
   } catch (err) {
     // Log server-side only. ***REMOVED***err.message***REMOVED*** from SQLite/bcrypt can carry table
@@ -94,6 +109,7 @@ router.post("/signup", validate(signupSchema), async (req, res) => {
 
     const user = { id, name, email, role: "user" };
     issueToken(res, user);
+    await recordAuditEvent({ actorId: id, actorType: "user", action: "auth.signup", targetType: "user", targetId: id, outcome: "success" });
     return res.status(201).json({ success: true, user });
   } catch (err) {
     console.error("[Auth] Signup failed:", err);
@@ -172,6 +188,39 @@ router.patch("/profile", requireAuth, validate(profilePatchSchema), async (req, 
 router.put("/profile", (req, res, next) => {
   (req as any).method = "PATCH";
   (router as any).handle(req, res, next);
+});
+
+router.post("/change-password", requireAuth, async (req, res) => {
+  try {
+    const userId = (req as any).user?.id;
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+    if (!currentPassword || newPassword.length < 8) {
+      return res.status(400).json({ error: { message: "currentPassword and newPassword (min 8 chars) are required." } });
+    }
+
+    const user = await dbQueryOne<any>("SELECT * FROM users WHERE id = $1", [userId]);
+    if (!user) return res.status(404).json({ error: { message: "User not found." } });
+
+    const storedHash = user.password_hash ?? user.password ?? "";
+    const valid = await verifyPassword(currentPassword, storedHash);
+    if (!valid) {
+      await recordAuditEvent({ actorId: userId, actorType: user.role === "admin" ? "admin" : "user", action: "auth.password_change", targetType: "user", targetId: userId, outcome: "failure" });
+      return res.status(401).json({ error: { message: "Current password is incorrect." } });
+    }
+
+    const newHash = await hashPassword(newPassword);
+    // Subtract 1s from iat or add 1s to password_changed_at so the newly issued token has iat >= password_changed_at
+    const changedAt = new Date(Date.now() - 1000).toISOString();
+    await dbExecute("UPDATE users SET password_hash = $1, password = '', password_changed_at = $2 WHERE id = $3", [newHash, changedAt, userId]);
+
+    issueToken(res, user);
+    await recordAuditEvent({ actorId: userId, actorType: user.role === "admin" ? "admin" : "user", action: "auth.password_change", targetType: "user", targetId: userId, outcome: "success" });
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("[Auth] Password change failed:", err);
+    return res.status(500).json({ error: { message: "Could not update password." } });
+  }
 });
 
 export default router;

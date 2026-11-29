@@ -25,6 +25,7 @@
  */
 import type { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
+import { dbQueryOne } from "../db/adapter";
 
 const SECRET = process.env.AUTH_SECRET || process.env.SESSION_SECRET;
 
@@ -85,6 +86,7 @@ interface VerifiedToken {
   id: string;
   role: string;
   email?: string;
+  iat?: number;
 }
 
 /**
@@ -117,7 +119,12 @@ function verifyTokenImpl(token: string): VerifiedToken | null {
     if (typeof payload.id !== "string" || !payload.id) return null;
     if (typeof payload.role !== "string" || !payload.role) return null;
 
-    return { id: payload.id, role: payload.role, ...(typeof payload.email === "string" ? { email: payload.email } : {}) };
+    return {
+      id: payload.id,
+      role: payload.role,
+      ...(typeof payload.email === "string" ? { email: payload.email } : {}),
+      ...(typeof payload.iat === "number" ? { iat: payload.iat } : {}),
+    };
   } catch { /* invalid token */ }
   return null;
 }
@@ -131,7 +138,22 @@ export const verifyToken = verifyTokenImpl;
  * 2. auth-token cookie (browser sessions)
  * 3. API key in X-API-Key header (programmatic access)
  */
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+async function isSessionInvalidatedByPasswordChange(user: VerifiedToken): Promise<boolean> {
+  if (typeof user.iat !== "number") return false;
+  try {
+    const row = await dbQueryOne<{ password_changed_at: string | Date | null }>(
+      "SELECT password_changed_at FROM users WHERE id = $1",
+      [user.id]
+    );
+    if (!row?.password_changed_at) return false;
+    const changedMs = new Date(row.password_changed_at).getTime();
+    return Number.isFinite(changedMs) && changedMs > user.iat * 1000;
+  } catch {
+    return false;
+  }
+}
+
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   // Test-only bypass — see the header note. Requires a real Jest worker AND an
   // explicit opt-in; NODE_ENV=test by itself falls through to real JWT checks.
   if (testAuthBypassEnabled()) {
@@ -163,7 +185,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   if (authHeader?.startsWith("Bearer ")) {
     const token = authHeader.slice(7);
     const user = verifyToken(token);
-    if (user) {
+    if (user && !(await isSessionInvalidatedByPasswordChange(user))) {
       (req as any).user = user;
       return next();
     }
@@ -173,7 +195,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const cookieToken = req.cookies?.["auth-token"] || req.cookies?.session_token;
   if (cookieToken) {
     const user = verifyToken(cookieToken);
-    if (user) {
+    if (user && !(await isSessionInvalidatedByPasswordChange(user))) {
       (req as any).user = user;
       return next();
     }
@@ -191,13 +213,21 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
     (req as any).user = { id: "test-user", role: "admin" };
     return next();
   }
-  
-  const user = (req as any).user;
-  if (!user || user.role !== "admin") {
-    res.status(403).json({ error: "Admin access required" });
+
+  const checkRole = () => {
+    const user = (req as any).user;
+    if (!user || user.role !== "admin") {
+      res.status(403).json({ error: "Admin access required" });
+      return;
+    }
+    next();
+  };
+
+  if (!(req as any).user) {
+    void requireAuth(req, res, checkRole);
     return;
   }
-  next();
+  checkRole();
 }
 
 /**

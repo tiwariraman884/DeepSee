@@ -15,6 +15,24 @@ import {
   transitionReplaySession,
 } from "../lib/simulation/replayEngine";
 import { internalServerError } from "../lib/httpErrors";
+import { recordAuditEvent } from "../lib/auditLog";
+
+const ALLOWED_SCIENTIFIC_HOSTS = new Set([
+  "erddap.ifremer.fr",
+  "www.ndbc.noaa.gov",
+  "www.ncei.noaa.gov",
+]);
+
+function validateScientificSourceUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "https:") {
+    throw new Error("Scientific dataset sourceUrl must use HTTPS");
+  }
+  if (!ALLOWED_SCIENTIFIC_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(***REMOVED***Untrusted scientific dataset host: ${parsed.hostname}***REMOVED***);
+  }
+  return parsed.toString();
+}
 
 const router = Router();
 
@@ -61,12 +79,32 @@ router.post("/import/argo", requireAdmin, async (req, res) => {
     if (!csvText.trim()) {
       return res.status(400).json({ error: "csvText is required" });
     }
+    if (csvText.length > 2_000_000) {
+      return res.status(413).json({ error: "csvText exceeds 2 MB import limit" });
+    }
+    let validatedUrl: string | undefined;
+    if (typeof req.body?.sourceUrl === "string" && req.body.sourceUrl.trim()) {
+      try {
+        validatedUrl = validateScientificSourceUrl(req.body.sourceUrl.trim());
+      } catch (urlErr: any) {
+        return res.status(400).json({ error: urlErr?.message ?? "Invalid sourceUrl" });
+      }
+    }
     const maxRows = typeof req.body?.maxRows === "number" ? Math.min(200, Math.max(1, req.body.maxRows)) : 50;
     const summary = await importArgoCsvSample({
       csvText,
-      sourceUrl: typeof req.body?.sourceUrl === "string" ? req.body.sourceUrl : undefined,
+      sourceUrl: validatedUrl,
       datasetVersion: typeof req.body?.datasetVersion === "string" ? req.body.datasetVersion : undefined,
       maxRows,
+    });
+    await recordAuditEvent({
+      actorId: (req as any).user?.id,
+      actorType: "admin",
+      action: "dataset.import",
+      targetType: "dataset_import",
+      targetId: summary.importId,
+      outcome: "success",
+      metadata: { provider: summary.provider, datasetId: summary.datasetId, importedCount: summary.importedCount },
     });
     return res.status(201).json({ import: summary });
   } catch (err) {
@@ -120,6 +158,15 @@ router.post("/replay/:id/:action", requireAdmin, async (req, res) => {
       action as "start" | "pause" | "resume" | "stop"
     );
     if (!session) return res.status(404).json({ error: "Replay session not found" });
+    await recordAuditEvent({
+      actorId: (req as any).user?.id,
+      actorType: "admin",
+      action: ***REMOVED***replay.${action}***REMOVED***,
+      targetType: "replay_session",
+      targetId: session.id,
+      outcome: "success",
+      metadata: { status: session.status, datasetId: session.dataset_id },
+    });
     return res.json({ session });
   } catch (err) {
     return internalServerError(res, err);
