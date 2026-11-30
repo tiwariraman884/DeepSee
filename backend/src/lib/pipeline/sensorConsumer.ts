@@ -11,6 +11,7 @@ import {
   recordPipelineLatency,
   recordMlOutcome,
   recordMissingFeatureEvent,
+  recordNotApplicableOutcome,
 } from "../runtimeMetrics";
 import { sseManager } from "../sseManager";
 import { dbExecute, dbQueryOne } from "../../db/adapter";
@@ -88,6 +89,22 @@ export class SensorConsumer {
         oxygen: reading.oxygen ?? 5.0,
         turbidity: reading.turbidity ?? 0.5,
       });
+
+      if (mlResult.status === "not_applicable" || mlResult.applicability === "MODEL_NOT_APPLICABLE") {
+        recordNotApplicableOutcome();
+        await this.persistReading(reading);
+        sseManager.broadcast("sensor_update", {
+          sensorId: reading.sensorId, sensorName: reading.sensorName, reading,
+          mlReady: false, modelStatus: "not_applicable",
+          applicability: "MODEL_NOT_APPLICABLE",
+          domain: mlResult.domain ?? "unsupported",
+          reason: mlResult.reason ?? "Input outside supported model environmental domain",
+          source: reading.source ?? null,
+          deviceId: reading.deviceId ?? null,
+          ts: reading.timestamp,
+        });
+        return;
+      }
 
       if (mlResult.status !== "success") {
         recordMlOutcome({ success: false, sourceOrigin: origin });

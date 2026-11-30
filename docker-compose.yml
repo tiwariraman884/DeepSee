@@ -66,7 +66,7 @@ services:
       # real query AND the anomaly model is loaded. A liveness-only probe cannot
       # distinguish "serving" from "serving without ML", which is the failure
       # this project kept hiding.
-      test: [ "CMD", "curl", "-fsS", "http://localhost:5000/api/ready" ]
+      test: [ "CMD", "node", "-e", "fetch('http://localhost:5000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
       interval: 30s
       timeout: 10s
       retries: 3

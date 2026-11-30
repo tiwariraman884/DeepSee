@@ -29,6 +29,13 @@ jobs:
         with:
           ref: ${{ inputs.target_ref }}
 
+      - name: Resolve checked-out source revision
+        id: git-meta
+        run: |
+          SHA=$(git rev-parse HEAD)
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -41,34 +48,35 @@ jobs:
           POSTGRES_PASSWORD: ci_build_example_placeholder
           AUTH_SECRET: ci-build-example-auth-secret-32-bytes-long
         run: |
-          docker build -t deepsea-backend:${{ github.sha }} -f backend/Dockerfile .
-          docker build -t deepsea-frontend:${{ github.sha }} --build-arg "AUTH_SECRET=${AUTH_SECRET}" -f frontend/Dockerfile .
+          docker build -t deepsea-backend:${{ steps.git-meta.outputs.sha }} -f backend/Dockerfile .
+          docker build -t deepsea-frontend:${{ steps.git-meta.outputs.sha }} --build-arg "AUTH_SECRET=${AUTH_SECRET}" -f frontend/Dockerfile .
 
       - name: Scan release images & generate SPDX SBOMs (Trivy)
         run: |
           mkdir -p release-artifacts
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --severity HIGH,CRITICAL --format json -o release-artifacts/trivy-backend.json deepsea-backend:${{ github.sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --severity HIGH,CRITICAL --format json -o release-artifacts/trivy-frontend.json deepsea-frontend:${{ github.sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --format spdx-json -o release-artifacts/sbom-backend.spdx.json deepsea-backend:${{ github.sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --format spdx-json -o release-artifacts/sbom-frontend.spdx.json deepsea-frontend:${{ github.sha }}
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --severity HIGH,CRITICAL --format json -o release-artifacts/trivy-backend.json deepsea-backend:${{ steps.git-meta.outputs.sha }}
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --severity HIGH,CRITICAL --format json -o release-artifacts/trivy-frontend.json deepsea-frontend:${{ steps.git-meta.outputs.sha }}
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --format spdx-json -o release-artifacts/sbom-backend.spdx.json deepsea-backend:${{ steps.git-meta.outputs.sha }}
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --format spdx-json -o release-artifacts/sbom-frontend.spdx.json deepsea-frontend:${{ steps.git-meta.outputs.sha }}
 
       - name: Write release manifest
         run: |
           cat > release-artifacts/release-manifest.json <<EOF
           {
-            "commit": "${{ github.sha }}",
+            "commit": "${{ steps.git-meta.outputs.sha }}",
+            "shortCommit": "${{ steps.git-meta.outputs.short_sha }}",
             "ref": "${{ inputs.target_ref }}",
             "environment": "${{ inputs.target_environment }}",
             "dryRun": ${{ inputs.dry_run }},
-            "backendImage": "deepsea-backend:${{ github.sha }}",
-            "frontendImage": "deepsea-frontend:${{ github.sha }}",
+            "backendImage": "deepsea-backend:${{ steps.git-meta.outputs.sha }}",
+            "frontendImage": "deepsea-frontend:${{ steps.git-meta.outputs.sha }}",
             "generatedAt": "$(date -u ***REMOVED***%Y-%m-%dT%H:%M:%SZ)"
           }
           EOF
 
       - uses: actions/upload-artifact@v4
         with:
-          name: deepsea-release-${{ github.sha }}
+          name: deepsea-release-${{ steps.git-meta.outputs.sha }}
           path: release-artifacts/
 
   deploy:

@@ -23,7 +23,7 @@ RUN npm ci
 
 COPY frontend/ ./
 
-RUN npm run build && npm prune --omit=dev
+RUN NEXT_TELEMETRY_DISABLED=1 npx next build --webpack && npm prune --omit=dev
 
 # Production image (no compiler/build toolchain in final runtime)
 FROM node:22-alpine AS runner
@@ -32,15 +32,15 @@ WORKDIR /app
 
 RUN apk upgrade --no-cache
 
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./
-COPY --from=builder /app/next.config.mjs ./
+COPY --chown=node:node --from=builder /app/.next ./.next
+COPY --chown=node:node --from=builder /app/node_modules ./node_modules
+COPY --chown=node:node --from=builder /app/package.json ./
+COPY --chown=node:node --from=builder /app/next.config.mjs ./
 # next.config.mjs imports ./src/lib/backend-url.ts at runtime (server start),
 # so the source module must exist in the runner image too.
-COPY --from=builder /app/src ./src
+COPY --chown=node:node --from=builder /app/src ./src
 
-RUN chown -R node:node /app \
+RUN chown node:node /app \
   && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 USER node
 
