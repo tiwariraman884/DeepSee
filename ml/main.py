@@ -44,8 +44,8 @@ def health():
 @app.post("/predict")
 def predict(payload: Telemetry):
     try:
-        model, scaler = anomaly_model()
-        return run_anomaly(model, scaler, payload.model_dump())
+        model, scaler, coastal = anomaly_model()
+        return run_anomaly(model, scaler, coastal, payload.model_dump())
     except Exception:
         raise HTTPException(status_code=503, detail="Anomaly model unavailable")
 
@@ -77,7 +77,8 @@ def classify(payload: ImageRequest):
         if len(raw) > 8 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="Image too large")
         with Image.open(io.BytesIO(raw)) as frame:
-            species, confidence = classifier.predict(frame)
+            pred = classifier.predict(frame)
+            species, confidence = pred[0], pred[1]
         return {"status": "success", "species": species, "confidence": confidence}
     except HTTPException:
         raise
