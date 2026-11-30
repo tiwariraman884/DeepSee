@@ -1,0 +1,8 @@
+# DeepSea Guardian — Model UI Transparency Report (***REMOVED***T07-E***REMOVED***)
+
+- **Anomaly Detector Tri-State Fix ([AnomalyDetector.tsx](file:///c:/Users/Lenovo/Desktop/DeepSea/frontend/src/components/ai/AnomalyDetector.tsx)):**
+  - Previously, any response with ***REMOVED***isAnomaly: false***REMOVED*** rendered green ***REMOVED***"Normal Water Quality Verified"***REMOVED***.
+  - Now ***REMOVED***status === "not_applicable" || applicability === "MODEL_NOT_APPLICABLE"***REMOVED*** renders an amber warning (***REMOVED***"MODEL_NOT_APPLICABLE — Outside Supported Environmental Domain"***REMOVED***), displays the explicit ***REMOVED***reason***REMOVED***, and never claims safe/normal water.
+  - Applicable predictions display ***REMOVED***modelId***REMOVED***, ***REMOVED***modelVersion***REMOVED***, and ***REMOVED***domain***REMOVED*** (***REMOVED***deep_ocean***REMOVED*** vs ***REMOVED***coastal***REMOVED***).
+- **Species Uncertainty:** ***REMOVED***classify_species_server.py***REMOVED*** returns ***REMOVED***IDENTIFIED***REMOVED***, ***REMOVED***UNCERTAIN***REMOVED***, ***REMOVED***UNSUPPORTED_INPUT***REMOVED***, or ***REMOVED***INVALID_INPUT***REMOVED*** while preserving ***REMOVED***actualModel***REMOVED*** (***REMOVED***mobilenet_v3_small***REMOVED*** vs ***REMOVED***random_forest_classifier***REMOVED***) and ***REMOVED***fallback***REMOVED*** status.
+- **Model-Selection Limitation Preserved for T08:** ***REMOVED***OneClassSVM***REMOVED*** (***REMOVED***val F1=0.8791***REMOVED***) vs ***REMOVED***IsolationForest***REMOVED*** (***REMOVED***val F1=0.7467***REMOVED***) remains recorded for bounded T08 review; ***REMOVED***IsolationForest***REMOVED*** (***REMOVED***1.0.0-coastal***REMOVED***) remains the active coastal candidate.

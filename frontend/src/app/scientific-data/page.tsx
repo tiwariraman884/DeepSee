@@ -93,7 +93,7 @@ export default function ScientificDataPage() {
 
   return (
     <DashboardShell title="Scientific Data, Simulation & Historical Replay">
-      <div className="space-y-6">
+      <div className="space-y-6 overflow-x-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-ocean-200/75">
             Observed scientific datasets (NOAA NERRS SWMP &amp; Argo), data-informed deterministic simulation, and historical replay controls.
@@ -127,7 +127,7 @@ export default function ScientificDataPage() {
           </div>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
           <Card>
             <CardHeader
               title="Scientific Dataset Adapters & Imports"
@@ -202,7 +202,7 @@ export default function ScientificDataPage() {
                     aria-label="Replay dataset"
                     value={selectedDatasetId}
                     onChange={(e) => setSelectedDatasetId(e.target.value)}
-                    className="rounded-lg border border-ocean-500/20 bg-abyss-900 px-2 py-1 text-xs text-ocean-100"
+                    className="max-w-full rounded-lg border border-ocean-500/20 bg-abyss-900 px-2 py-1 text-xs text-ocean-100"
                   >
                     <option value="NERRS-SWMP-2025-10">NOAA NERRS SWMP (2025-10)</option>
                     <option value="ArgoFloats">Argo GDAC (ArgoFloats)</option>
@@ -211,7 +211,7 @@ export default function ScientificDataPage() {
                     aria-label="Station selection"
                     value={selectedStationId}
                     onChange={(e) => setSelectedStationId(e.target.value)}
-                    className="rounded-lg border border-ocean-500/20 bg-abyss-900 px-2 py-1 text-xs text-ocean-100"
+                    className="max-w-full rounded-lg border border-ocean-500/20 bg-abyss-900 px-2 py-1 text-xs text-ocean-100"
                   >
                     <option value="noaa_apaebwq">apaebwq (Apalachicola, FL)</option>
                     <option value="noaa_elksmwq">elksmwq (Elkhorn Slough, CA)</option>
@@ -294,23 +294,23 @@ export default function ScientificDataPage() {
         </Card>
         <Card>
           <CardHeader title="Model Domain Applicability &amp; Uncertainty Safeguards (T06)" />
-          <div className="grid gap-3 md:grid-cols-3 text-xs text-ocean-200/80">
-            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3">
-              <div className="flex items-center justify-between gap-2">
+          <div className="grid gap-3 md:grid-cols-3 text-xs text-ocean-200/80 [&>*]:min-w-0">
+            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3 break-words">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-white">isolation-forest-coastal (v1.0.0-coastal)</span>
                 <Badge label="SYNTHETIC BENCHMARK" variant="info" />
               </div>
               <p className="mt-1">Coastal estuarine domain (***REMOVED***-2.5..35 °C***REMOVED***, ***REMOVED***0..40 PSU***REMOVED***). Frozen test F1 ***REMOVED***0.7660***REMOVED***, FPR ***REMOVED***0.0048***REMOVED***; unlabelled NOAA observations remain unvalidated for real-world pollution accuracy.</p>
             </div>
-            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3">
-              <div className="flex items-center justify-between gap-2">
+            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3 break-words">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-white">Domain Applicability Guard</span>
                 <Badge label="MODEL_NOT_APPLICABLE" variant="warning" />
               </div>
               <p className="mt-1">Inputs outside deep-ocean and coastal domains return ***REMOVED***MODEL_NOT_APPLICABLE***REMOVED*** instead of fabricated normal scores or false pollution alerts.</p>
             </div>
-            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3">
-              <div className="flex items-center justify-between gap-2">
+            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3 break-words">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-white">Species Uncertainty States</span>
                 <Badge label="UNCERTAIN / UNSUPPORTED" variant="warning" />
               </div>

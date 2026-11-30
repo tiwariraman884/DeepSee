@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { OceanMap } from "@/components/map/OceanMapLazy";
@@ -11,7 +11,32 @@ import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import { useActiveMissionSync } from "@/hooks/useActiveMissionSync";
 
-type Layer = "pollution" | "species" | "drones" | "sensors";
+type Layer = "pollution" | "species" | "drones" | "sensors" | "noaa" | "argo";
+type EnvParam = "temperature" | "salinity" | "oxygen" | "ph" | "turbidity";
+
+interface ScientificGeoStation {
+  stationId: string;
+  stationName: string;
+  provider: string;
+  datasetId: string;
+  lat: number;
+  lng: number;
+  observedAt: string;
+  acquisitionMode: string;
+  measurements: Record<EnvParam, number | null>;
+  units: Record<EnvParam, string>;
+  qualityStatus: string;
+  missingFeatures: string[];
+  mlReady: boolean;
+}
+
+const PARAM_LABELS: Record<EnvParam, { label: string; unit: string }> = {
+  temperature: { label: "Water Temperature", unit: "°C" },
+  salinity: { label: "Salinity", unit: "PSU" },
+  oxygen: { label: "Dissolved Oxygen", unit: "mg/L" },
+  ph: { label: "pH", unit: "pH" },
+  turbidity: { label: "Turbidity", unit: "FNU/NTU" },
+};
 
 const legend: Record<Layer, { color: string; label: string }[]> = {
   pollution: [
@@ -22,7 +47,9 @@ const legend: Record<Layer, { color: string; label: string }[]> = {
   ],
   species: [{ color: "#22e6a3", label: "Tracked species" }],
   drones: [{ color: "#43d1ff", label: "Drone position" }],
-  sensors: [{ color: "#a78bfa", label: "IoT sensor" }],
+  sensors: [{ color: "#a78bfa", label: "Virtual/IoT sensor" }],
+  noaa: [{ color: "#38bdf8", label: "NOAA NERRS (Historical Observed)" }],
+  argo: [{ color: "#facc15", label: "Argo Float (Historical Observed)" }],
 };
 
 export default function MapPage() {
@@ -31,7 +58,18 @@ export default function MapPage() {
     species: true,
     drones: true,
     sensors: true,
+    noaa: true,
+    argo: true,
   });
+  const [selectedParam, setSelectedParam] = useState<EnvParam>("temperature");
+  const [sciStations, setSciStations] = useState<ScientificGeoStation[]>([]);
+
+  useEffect(() => {
+    fetch("/api/datasets/stations/geo")
+      .then((r) => (r.ok ? r.json() : { stations: [] }))
+      .then((d) => setSciStations(Array.isArray(d.stations) ? d.stations : []))
+      .catch(() => setSciStations([]));
+  }, []);
   // Live SSE drone telemetry — static dataset coordinates never move, so the
   // markers must read the streamed position when one is available.
   // Late joiners (tab opened mid-mission) hydrate from the persisted mission.
@@ -139,6 +177,31 @@ export default function MapPage() {
           ),
         }))
       : []),
+    // Scientific observation stations (NOAA NERRS & Argo — Historical Observed, point-based)
+    ...sciStations
+      .filter((st) => (st.provider?.includes("argo") ? layers.argo : layers.noaa))
+      .map((st) => {
+        const isArgo = st.provider?.includes("argo");
+        const val = st.measurements?.[selectedParam];
+        const unit = PARAM_LABELS[selectedParam].unit;
+        return {
+          id: ***REMOVED***sci-${st.stationId}***REMOVED***,
+          coordinates: { lat: st.lat, lng: st.lng },
+          color: isArgo ? "#facc15" : "#38bdf8",
+          radius: 8,
+          label: ***REMOVED***${st.stationId} (${PARAM_LABELS[selectedParam].label}: ${val ?? "N/A"} ${val !== null && val !== undefined ? unit : ""})***REMOVED***,
+          popup: (
+            <div className="space-y-1 text-xs">
+              <p className="font-semibold">{st.stationName}</p>
+              <p>Provider: {st.provider} · {st.acquisitionMode}</p>
+              <p>Observed: {st.observedAt}</p>
+              <p>{PARAM_LABELS[selectedParam].label}: {val !== null && val !== undefined ? ***REMOVED***${val} ${unit}***REMOVED*** : "N/A (missing)"}</p>
+              <p>Quality: {st.qualityStatus} · ML-ready: {st.mlReady ? "Yes" : "No"}</p>
+              {st.missingFeatures?.length > 0 && <p>Missing: {st.missingFeatures.join(", ")}</p>}
+            </div>
+          ),
+        };
+      }),
     // Anomaly target beacon while a dispatch is active.
     ...(layers.drones && droneDispatch?.targetLat && droneDispatch?.targetLng
       ? [
@@ -156,14 +219,61 @@ export default function MapPage() {
   return (
     <DashboardShell title="Interactive Ocean Map" subtitle="Pollution, species, drones & sensors">
       <div className="grid gap-4 lg:grid-cols-4">
-        <div className="lg:col-span-3">
+        <div className="lg:col-span-3 min-w-0 space-y-4">
           <Card className="p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-ocean-200/80">
+                Point-based scientific layer ({PARAM_LABELS[selectedParam].label} in {PARAM_LABELS[selectedParam].unit} · Historical Observed, never interpolated)
+              </span>
+              <select
+                aria-label="Environmental parameter"
+                value={selectedParam}
+                onChange={(e) => setSelectedParam(e.target.value as EnvParam)}
+                className="rounded-lg border border-ocean-500/20 bg-abyss-900 px-2.5 py-1 text-xs text-ocean-100"
+              >
+                {(Object.keys(PARAM_LABELS) as EnvParam[]).map((p) => (
+                  <option key={p} value={p}>{PARAM_LABELS[p].label} ({PARAM_LABELS[p].unit})</option>
+                ))}
+              </select>
+            </div>
             <OceanMap
           points={points}
           routes={missionRoutes}
           fitRoute={droneDispatch?.path}
           height="560px"
         />
+          </Card>
+          <Card>
+            <CardHeader title="Scientific Observation Stations (Accessible Table Alternative)" />
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-ocean-200/80">
+                <thead>
+                  <tr className="border-b border-ocean-500/15 text-ocean-100">
+                    <th className="py-2 pr-3">Station</th>
+                    <th className="py-2 pr-3">Provider / Mode</th>
+                    <th className="py-2 pr-3">Coordinates</th>
+                    <th className="py-2 pr-3">{PARAM_LABELS[selectedParam].label}</th>
+                    <th className="py-2 pr-3">Observed At</th>
+                    <th className="py-2 pr-3">ML Eligible</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sciStations.map((st) => {
+                    const val = st.measurements?.[selectedParam];
+                    return (
+                      <tr key={st.stationId} className="border-b border-ocean-500/10">
+                        <td className="py-2 pr-3 font-medium text-white">{st.stationName}</td>
+                        <td className="py-2 pr-3">{st.provider} · {st.acquisitionMode}</td>
+                        <td className="py-2 pr-3">{st.lat.toFixed(3)}, {st.lng.toFixed(3)}</td>
+                        <td className="py-2 pr-3">{val !== null && val !== undefined ? ***REMOVED***${val} ${PARAM_LABELS[selectedParam].unit}***REMOVED*** : "N/A"}</td>
+                        <td className="py-2 pr-3">{st.observedAt}</td>
+                        <td className="py-2 pr-3">{st.mlReady ? "Yes" : ***REMOVED***No (${st.missingFeatures.join(", ")})***REMOVED***}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </Card>
         </div>
         <div className="space-y-4">

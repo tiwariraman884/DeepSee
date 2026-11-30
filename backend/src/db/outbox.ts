@@ -228,3 +228,29 @@ export async function getOutboxStats(): Promise<OutboxStats> {
       : null,
   };
 }
+
+export function getOutboxRetentionConfig() {
+  return {
+    doneRetentionDays: Math.max(1, Number(process.env.OUTBOX_DONE_RETENTION_DAYS ?? 14) || 14),
+    deadRetentionPolicy: "indefinite_until_admin_redrive",
+    nonceRetentionHours: Math.max(1, Number(process.env.NONCE_RETENTION_HOURS ?? 24) || 24),
+  };
+}
+
+/**
+ * Safely prune completed ('done') outbox events older than ***REMOVED***retentionDays***REMOVED***.
+ * NEVER deletes pending, processing, or dead events, and never touches sensor_readings or evidence.
+ */
+export async function pruneCompletedOutboxEvents(
+  retentionDays = getOutboxRetentionConfig().doneRetentionDays
+): Promise<number> {
+  const days = Math.max(1, Math.floor(retentionDays));
+  const res = await pgExecute(
+    ***REMOVED***DELETE FROM outbox_events
+     WHERE status = 'done'
+       AND completed_at IS NOT NULL
+       AND completed_at < now() - ($1 || ' days')::interval***REMOVED***,
+    [String(days)]
+  );
+  return res.rowCount;
+}

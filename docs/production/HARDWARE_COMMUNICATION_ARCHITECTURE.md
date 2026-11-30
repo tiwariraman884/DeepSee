@@ -1,0 +1,10 @@
+# DeepSea Guardian — Future Hardware Communication Architecture (***REMOVED***T07-F***REMOVED***)
+
+- **Current Implemented Interfaces (Software-First):**
+  - **Telemetry Ingestion:** ***REMOVED***POST /api/sensors/ingest***REMOVED*** using Protocol v2 HMAC-SHA256 (***REMOVED***X-Device-Id***REMOVED***, ***REMOVED***X-Device-Timestamp***REMOVED*** ±120s window, ***REMOVED***X-Device-Nonce***REMOVED***, ***REMOVED***X-Device-Signature***REMOVED*** over raw body) backed by ***REMOVED***device_credentials***REMOVED*** and ***REMOVED***device_nonces***REMOVED***.
+  - **Mission Control & Fleet:** Authenticated REST APIs (***REMOVED***/api/missions/****REMOVED***, ***REMOVED***/api/drones/****REMOVED***) with persistent PostgreSQL lifecycle and atomic drone reservation.
+  - **Notifications:** ***REMOVED***SSEManager***REMOVED*** (***REMOVED***/api/sensors/stream***REMOVED***) ***REMOVED*** durable REST reconciliation.
+- **Future Physical Hardware & Underwater Drone Readiness:**
+  - **Surface / Coastal Gateways:** Future physical ESP32/buoy nodes can use **MQTT over TLS (mTLS / per-device client certs)** or signed HTTPS with exponential-backoff offline ring-buffering, preserving idempotent ***REMOVED***readingId***REMOVED*** deduplication on reconnect.
+  - **Underwater Acoustic / Tethered Constraints:** Ordinary Wi-Fi, cellular, RF, and GPS **do not propagate underwater**. Underwater vehicles require either (a) **optical/copper tether** for high-bandwidth live control, (b) **acoustic modems** for low-bitrate status/abort commands, or (c) **on-device autonomy** with surface-gateway sync (GPS fix ***REMOVED*** telemetry burst upon surfacing).
+  - **Command Safety:** Future physical mission commands must enforce command expiry (***REMOVED***expiresAt***REMOVED***), explicit operator authorization, idempotent ***REMOVED***commandId***REMOVED*** acknowledgements, and autonomous fail-safe return-to-surface on communication loss. Physical actuation remains **disabled** in software-first mode.

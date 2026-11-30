@@ -21,6 +21,7 @@ const mlCounters = {
   requests: 0,
   success: 0,
   failures: 0,
+  notApplicable: 0,
   missingFeatureEvents: 0,
   unsupportedInputs: 0,
   sourceCounts: {} as Record<string, number>,
@@ -114,6 +115,11 @@ export function recordMissingFeatureEvent(sourceOrigin?: string): void {
 
 export function recordUnsupportedInput(): void {
   mlCounters.unsupportedInputs***REMOVED******REMOVED***;
+}
+
+export function recordNotApplicableOutcome(): void {
+  mlCounters.requests***REMOVED******REMOVED***;
+  mlCounters.notApplicable***REMOVED******REMOVED***;
 }
 
 export function getMlMonitoringStats() {

@@ -220,6 +220,7 @@ export async function renderPrometheusMetrics(): Promise<string> {
     "# TYPE deepsea_ml_inferences_total counter",
     ***REMOVED***deepsea_ml_inferences_total{outcome="success"} ${snap.ml.success}***REMOVED***,
     ***REMOVED***deepsea_ml_inferences_total{outcome="failure"} ${snap.ml.failures}***REMOVED***,
+    ***REMOVED***deepsea_ml_inferences_total{outcome="not_applicable"} ${(snap.ml as any).notApplicable ?? 0}***REMOVED***,
     ***REMOVED***deepsea_ml_inferences_total{outcome="missing_features"} ${snap.ml.missingFeatureEvents}***REMOVED***,
     "# HELP deepsea_missions_total Simulated mission counts by state",
     "# TYPE deepsea_missions_total gauge",

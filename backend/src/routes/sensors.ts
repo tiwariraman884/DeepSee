@@ -26,7 +26,7 @@ import { deviceAuth, DeviceIdentity } from "../lib/deviceAuth";
 import { rateLimit } from "../lib/rateLimit";
 import { validate } from "../lib/validate";
 import { sensorPredictSchema, sensorIngestSchema, deviceDiagnosticsSchema } from "../lib/validation";
-import { recordMlInferenceLatency } from "../lib/runtimeMetrics";
+import { recordMlInferenceLatency, recordNotApplicableOutcome } from "../lib/runtimeMetrics";
 import { recordDeviceDiagnostics } from "../lib/deviceRegistry";
 import { missingMlFeatures } from "../lib/pipeline/sensorConsumer";
 import { isSensorPipelineActive, kickOutboxWorker } from "../lib/sensorPipeline";
@@ -415,6 +415,7 @@ router.post("/predict", requireAuth, validate(sensorPredictSchema), async (req, 
       ...(typeof data.domain === "string" ? { domain: data.domain } : {}),
     });
     if (result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE") {
+      recordNotApplicableOutcome();
       return res.json({
         isAnomaly: false,
         score: result.score ?? 0,

@@ -99,6 +99,118 @@ router.get("/summary", requireAuth, async (_req, res) => {
   }
 });
 
+router.get("/stations/geo", requireAuth, async (_req, res) => {
+  try {
+    const dbRows = await dbQuery<any>(
+      ***REMOVED***SELECT DISTINCT ON (sensor_id)
+              sensor_id, dataset_id, source_provider, observed_at,
+              lat, lng, temp, ph, salinity, oxygen, turbidity,
+              ml_ready, missing_features, quality_flags
+       FROM sensor_readings
+       WHERE acquisition_mode = 'SCIENTIFIC_IMPORT' AND lat IS NOT NULL AND lng IS NOT NULL
+       ORDER BY sensor_id, observed_at DESC***REMOVED***
+    ).catch(() => [] as any[]);
+
+    // Baseline catalog metadata when DB has not yet been seeded with scientific imports
+    const catalogFallback = [
+      {
+        stationId: "noaa_apaebwq",
+        stationName: "East Bay Bottom (Apalachicola Bay NERR, FL)",
+        provider: "noaa_nerrs_swmp",
+        datasetId: "NERRS-SWMP-2025-10",
+        lat: 29.7858,
+        lng: -84.8752,
+        observedAt: "2025-10-30T23:45:00-05:00",
+        acquisitionMode: "HISTORICAL_OBSERVATION",
+        measurements: { temperature: 25.2, ph: 8.0, salinity: 25.35, oxygen: 6.6, turbidity: 6.0 },
+        units: { temperature: "degC", ph: "pH", salinity: "PSU", oxygen: "mg/L", turbidity: "FNU/NTU" },
+        qualityStatus: "QAQC_PROVISIONAL_PLUS (baseline summary)",
+        missingFeatures: [],
+        mlReady: true,
+        isCatalogFallback: true,
+      },
+      {
+        stationId: "noaa_elksmwq",
+        stationName: "South Marsh (Elkhorn Slough NERR, CA)",
+        provider: "noaa_nerrs_swmp",
+        datasetId: "NERRS-SWMP-2025-10",
+        lat: 36.8179,
+        lng: -121.7394,
+        observedAt: "2025-10-30T23:45:00-08:00",
+        acquisitionMode: "HISTORICAL_OBSERVATION",
+        measurements: { temperature: 17.6, ph: 8.1, salinity: 34.6, oxygen: 7.0, turbidity: 6.0 },
+        units: { temperature: "degC", ph: "pH", salinity: "PSU", oxygen: "mg/L", turbidity: "FNU/NTU" },
+        qualityStatus: "QAQC_PROVISIONAL_PLUS (baseline summary)",
+        missingFeatures: [],
+        mlReady: true,
+        isCatalogFallback: true,
+      },
+      {
+        stationId: "noaa_pdbbywq",
+        stationName: "Bayview Channel (Padilla Bay NERR, WA)",
+        provider: "noaa_nerrs_swmp",
+        datasetId: "NERRS-SWMP-2025-10",
+        lat: 48.496139,
+        lng: -122.502114,
+        observedAt: "2025-10-30T23:45:00-08:00",
+        acquisitionMode: "HISTORICAL_OBSERVATION",
+        measurements: { temperature: 11.3, ph: 7.7, salinity: 30.4, oxygen: 7.6, turbidity: 2.0 },
+        units: { temperature: "degC", ph: "pH", salinity: "PSU", oxygen: "mg/L", turbidity: "FNU/NTU" },
+        qualityStatus: "QAQC_PROVISIONAL_PLUS (baseline summary)",
+        missingFeatures: [],
+        mlReady: true,
+        isCatalogFallback: true,
+      },
+      {
+        stationId: "argo_6902899",
+        stationName: "Argo Float 6902899 (Core Profile Sample)",
+        provider: "argo_gdac_ifremer",
+        datasetId: "ArgoFloats",
+        lat: 59.895,
+        lng: -54.212,
+        observedAt: "2025-01-01T00:00:00Z",
+        acquisitionMode: "HISTORICAL_OBSERVATION",
+        measurements: { temperature: 8.85, ph: null, salinity: null, oxygen: null, turbidity: null },
+        units: { temperature: "degC", ph: "pH", salinity: "PSU", oxygen: "mg/L", turbidity: "NTU" },
+        qualityStatus: "ARGO_QC_1 (partial channels)",
+        missingFeatures: ["ph", "salinity", "oxygen", "turbidity"],
+        mlReady: false,
+        isCatalogFallback: true,
+      },
+    ];
+
+    const stations =
+      dbRows.length > 0
+        ? dbRows.map((r) => ({
+            stationId: r.sensor_id,
+            stationName: r.sensor_id,
+            provider: r.source_provider,
+            datasetId: r.dataset_id,
+            lat: Number(r.lat),
+            lng: Number(r.lng),
+            observedAt: r.observed_at,
+            acquisitionMode: "HISTORICAL_OBSERVATION",
+            measurements: {
+              temperature: r.temp,
+              ph: r.ph,
+              salinity: r.salinity,
+              oxygen: r.oxygen,
+              turbidity: r.turbidity,
+            },
+            units: { temperature: "degC", ph: "pH", salinity: "PSU", oxygen: "mg/L", turbidity: "FNU/NTU" },
+            qualityStatus: "IMPORTED_OBSERVED",
+            missingFeatures: parseJsonField(r.missing_features, []),
+            mlReady: Boolean(r.ml_ready),
+            isCatalogFallback: false,
+          }))
+        : catalogFallback;
+
+    return res.json({ stations });
+  } catch (err) {
+    return internalServerError(res, err);
+  }
+});
+
 router.get("/imports", requireAuth, async (_req, res) => {
   try {
     const rows = await dbQuery<any>(***REMOVED***SELECT * FROM dataset_imports ORDER BY retrieved_at DESC LIMIT 50***REMOVED***);

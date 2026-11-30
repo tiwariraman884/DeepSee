@@ -1,0 +1,10 @@
+# DeepSea Guardian — Marine GIS Implementation Report (***REMOVED***T07-B***REMOVED***)
+
+- **Mapping Stack Retained:** Leaflet ***REMOVED*** ***REMOVED***react-leaflet***REMOVED*** ([OceanMap.tsx](file:///c:/Users/Lenovo/Desktop/DeepSea/frontend/src/components/map/OceanMap.tsx)) with CARTO dark tiles (when ***REMOVED***NEXT_PUBLIC_CARTO_BASMAPS_KEY***REMOVED*** is set) or key-free OpenStreetMap fallback with visible attribution.
+- **Scientific Observation Layers Added ([map/page.tsx](file:///c:/Users/Lenovo/Desktop/DeepSea/frontend/src/app/map/page.tsx) & ***REMOVED***GET /api/datasets/stations/geo***REMOVED***):**
+  - ***REMOVED***noaa***REMOVED***: NOAA NERRS SWMP coastal stations (***REMOVED***noaa_apaebwq***REMOVED*** ***REMOVED***29.786, -84.875***REMOVED***; ***REMOVED***noaa_elksmwq***REMOVED*** ***REMOVED***36.818, -121.739***REMOVED***; ***REMOVED***noaa_pdbbywq***REMOVED*** ***REMOVED***48.496, -122.502***REMOVED***).
+  - ***REMOVED***argo***REMOVED***: Argo float observation (***REMOVED***argo_6902899***REMOVED*** ***REMOVED***59.895, -54.212***REMOVED***).
+  - Every marker displays station ID, provider, ***REMOVED***HISTORICAL_OBSERVATION***REMOVED*** acquisition mode, observed timestamp, selected parameter value ***REMOVED*** unit (***REMOVED***°C***REMOVED***, ***REMOVED***PSU***REMOVED***, ***REMOVED***mg/L***REMOVED***, ***REMOVED***pH***REMOVED***, ***REMOVED***FNU/NTU***REMOVED***), missing-value indicators (***REMOVED***N/A***REMOVED***), quality status, and ML eligibility.
+- **Point-Based Visualization Policy:** No fabricated continuous spatial interpolation surfaces are generated from sparse stations.
+- **Accessible Table Alternative:** Added an accessible station table directly below the map displaying all coordinates, timestamps, selected parameter values, and missing features.
+- **External Context Layer Assessment:** GEBCO bathymetry and NOAA ERDDAP SST WMS layers were evaluated and **deferred** to avoid unpinned external tile dependencies and ensure bathymetry is never misrepresented as a certified navigation chart.

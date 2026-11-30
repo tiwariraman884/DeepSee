@@ -19,16 +19,23 @@ const NORMAL_PRESET = { temperature: DEEP_SEA_TEMP, ph: 8.05, salinity: 34.5, ox
 const SPILL_PRESET = { temperature: DEEP_SEA_TEMP, ph: 6.5, salinity: 34.5, oxygen: 2.1, turbidity: 12.0 };
 
 type SensorInput = typeof NORMAL_PRESET;
-type Result = { isAnomaly: boolean; status: string } | null;
+type Result = {
+  isAnomaly: boolean;
+  status: string;
+  applicability?: "APPLICABLE" | "MODEL_NOT_APPLICABLE";
+  domain?: string;
+  modelId?: string;
+  modelVersion?: string;
+  reason?: string;
+} | null;
 
-// Slider bounds are clamped to the model's deep-sea domain so a user cannot
-// accidentally drag temperature into tropical ranges and get a spurious anomaly.
+// Slider bounds cover deep-ocean, coastal estuarine, and unsupported-domain testing.
 const FIELDS: { key: keyof SensorInput; label: string; unit: string; min: number; max: number; step: number }[] = [
-  { key: "temperature", label: "Temperature", unit: "°C", min: 0, max: 10, step: 0.1 },
+  { key: "temperature", label: "Temperature", unit: "°C", min: -2.5, max: 45, step: 0.1 },
   { key: "ph",          label: "pH Level",    unit: "pH", min: 0, max: 14, step: 0.01 },
-  { key: "salinity",    label: "Salinity",    unit: "PSU", min: 30, max: 40, step: 0.1 },
-  { key: "oxygen",      label: "Oxygen",      unit: "mg/L", min: 0, max: 15, step: 0.1 },
-  { key: "turbidity",   label: "Turbidity",   unit: "NTU", min: 0, max: 50, step: 0.1 },
+  { key: "salinity",    label: "Salinity",    unit: "PSU", min: 0, max: 45, step: 0.1 },
+  { key: "oxygen",      label: "Oxygen",      unit: "mg/L", min: 0, max: 25, step: 0.1 },
+  { key: "turbidity",   label: "Turbidity",   unit: "NTU", min: 0, max: 100, step: 0.1 },
 ];
 
 export function AnomalyDetector() {
@@ -190,13 +197,19 @@ export function AnomalyDetector() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             className={***REMOVED***mt-4 rounded-xl border p-4 shadow-xl ${
-              result.isAnomaly
+              result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE"
+                ? "border-amber-500/60 bg-gradient-to-r from-amber-950/60 to-amber-900/40"
+                : result.isAnomaly
                 ? "border-rose-500/60 bg-gradient-to-r from-rose-950/60 to-rose-900/40"
                 : "border-emerald-500/60 bg-gradient-to-r from-emerald-950/60 to-emerald-900/40"
             }***REMOVED***}
           >
             <div className="flex items-start gap-3">
-              {result.isAnomaly ? (
+              {result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE" ? (
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+                  <AlertTriangle className="h-6 w-6" />
+                </div>
+              ) : result.isAnomaly ? (
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">
                   <AlertTriangle className="h-6 w-6 animate-bounce" />
                 </div>
@@ -206,13 +219,25 @@ export function AnomalyDetector() {
                 </div>
               )}
               <div className="flex-1">
-                <p className={***REMOVED***text-base font-bold ${result.isAnomaly ? "text-rose-300" : "text-emerald-300"}***REMOVED***}>
-                  {result.isAnomaly ? "CRITICAL ANOMALY DETECTED — Chemical Spill Event!" : "Normal Water Quality Verified"}
+                <p className={***REMOVED***text-base font-bold ${
+                  result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE"
+                    ? "text-amber-300"
+                    : result.isAnomaly
+                    ? "text-rose-300"
+                    : "text-emerald-300"
+                }***REMOVED***}>
+                  {result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE"
+                    ? "MODEL_NOT_APPLICABLE — Outside Supported Environmental Domain"
+                    : result.isAnomaly
+                    ? "ANOMALY DETECTED — Outlier Relative to Model Baseline"
+                    : "Within Applicable Model Baseline (Simulated/Synthetic Screening)"}
                 </p>
                 <p className="mt-1 text-xs text-ocean-100/80 leading-relaxed">
-                  {result.isAnomaly
-                    ? ***REMOVED***Sensor parameters deviated significantly from deep-sea baseline (pH ${values.ph}, Turbidity ${values.turbidity} NTU, Oxygen ${values.oxygen} mg/L). Potential acid/oil chemical runoff.***REMOVED***
-                    : "All physical and chemical parameters are strictly within normal marine thresholds."}
+                  {result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE"
+                    ? (result.reason ?? "Parameters fall outside supported deep-ocean and coastal domains. No pollution or normal-water claim can be made.")
+                    : result.isAnomaly
+                    ? ***REMOVED***Parameters deviated from ${result.domain ?? "deep_ocean"} baseline (pH ${values.ph}, Turbidity ${values.turbidity} NTU, Oxygen ${values.oxygen} mg/L). Model: ${result.modelId ?? "isolation-forest-anomaly"} (${result.modelVersion ?? "1.0.0"}).***REMOVED***
+                    : ***REMOVED***Parameters fall within ${result.domain ?? "deep_ocean"} model baseline (${result.modelId ?? "isolation-forest-anomaly"} ${result.modelVersion ?? "1.0.0"}).***REMOVED***}
                 </p>
               </div>
             </div>
