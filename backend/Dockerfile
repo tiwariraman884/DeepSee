@@ -44,7 +44,10 @@ RUN /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
   && /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir \
   --index-url https://download.pytorch.org/whl/cpu torch torchvision \
   && /usr/bin/python3 -m pip install --break-system-packages --no-cache-dir --ignore-installed \
-  "setuptools>=78.1.1" "wheel>=0.46.2" "jaraco.context>=6.1.0"
+  "setuptools>=78.1.1" "wheel>=0.46.2" "jaraco.context>=6.1.0" \
+  && rm -rf /usr/local/lib/python3.13/dist-packages/setuptools-78.1.0.dist-info \
+     /usr/local/lib/python3.13/dist-packages/setuptools/_vendor/wheel-0.45.1.dist-info \
+     /usr/local/lib/python3.13/dist-packages/setuptools/_vendor/jaraco.context-5.3.0.dist-info
 
 # Verify the ML dependencies the backend probes for are importable by the
 # interpreter named in PYTHON_BIN (same check lib/python.ts performs at runtime).
@@ -78,4 +81,4 @@ USER node
 HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
   CMD node -e "fetch('http://localhost:5000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "node_modules/tsx/dist/cli.mjs", "src/server.ts"]
+CMD ["node", "/app/node_modules/tsx/dist/cli.mjs", "src/server.ts"]
