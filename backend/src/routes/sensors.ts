@@ -412,7 +412,20 @@ router.post("/predict", requireAuth, validate(sensorPredictSchema), async (req, 
       salinity: data.salinity,
       oxygen: data.oxygen,
       turbidity: data.turbidity,
+      ...(typeof data.domain === "string" ? { domain: data.domain } : {}),
     });
+    if (result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE") {
+      return res.json({
+        isAnomaly: false,
+        score: result.score ?? 0,
+        status: "not_applicable",
+        applicability: "MODEL_NOT_APPLICABLE",
+        domain: result.domain ?? "unsupported",
+        modelId: result.modelId ?? "none",
+        reason: result.reason ?? "Input outside supported model environmental domain",
+        latency_ms: result.latency_ms,
+      });
+    }
     if (result.status !== "success") {
       return res.status(503).json({ error: "ML inference unavailable" });
     }

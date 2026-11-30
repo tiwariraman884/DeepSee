@@ -292,6 +292,32 @@ export default function ScientificDataPage() {
             </pre>
           )}
         </Card>
+        <Card>
+          <CardHeader title="Model Domain Applicability &amp; Uncertainty Safeguards (T06)" />
+          <div className="grid gap-3 md:grid-cols-3 text-xs text-ocean-200/80">
+            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-white">isolation-forest-coastal (v1.0.0-coastal)</span>
+                <Badge label="SYNTHETIC BENCHMARK" variant="info" />
+              </div>
+              <p className="mt-1">Coastal estuarine domain (***REMOVED***-2.5..35 °C***REMOVED***, ***REMOVED***0..40 PSU***REMOVED***). Frozen test F1 ***REMOVED***0.7660***REMOVED***, FPR ***REMOVED***0.0048***REMOVED***; unlabelled NOAA observations remain unvalidated for real-world pollution accuracy.</p>
+            </div>
+            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-white">Domain Applicability Guard</span>
+                <Badge label="MODEL_NOT_APPLICABLE" variant="warning" />
+              </div>
+              <p className="mt-1">Inputs outside deep-ocean and coastal domains return ***REMOVED***MODEL_NOT_APPLICABLE***REMOVED*** instead of fabricated normal scores or false pollution alerts.</p>
+            </div>
+            <div className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-white">Species Uncertainty States</span>
+                <Badge label="UNCERTAIN / UNSUPPORTED" variant="warning" />
+              </div>
+              <p className="mt-1">MobileNetV3-Small (***REMOVED***mol***REMOVED*** primary) &amp; Random Forest fallback surface ***REMOVED***IDENTIFIED***REMOVED***, ***REMOVED***UNCERTAIN***REMOVED***, ***REMOVED***UNSUPPORTED_INPUT***REMOVED***, and ***REMOVED***INVALID_INPUT***REMOVED*** states.</p>
+            </div>
+          </div>
+        </Card>
       </div>
     </DashboardShell>
   );

@@ -39,13 +39,19 @@ export interface MLPredictionInput {
   salinity: number;
   oxygen: number;
   turbidity: number;
+  domain?: "auto" | "coastal" | "deep_ocean";
 }
 
 export interface MLPredictionResult {
   isAnomaly: boolean;
   score: number;
-  status: "success" | "error";
+  status: "success" | "not_applicable" | "error";
   latency_ms: number;
+  applicability?: "APPLICABLE" | "MODEL_NOT_APPLICABLE";
+  domain?: string;
+  modelId?: string;
+  modelVersion?: string;
+  reason?: string;
   message?: string;
 }
 
@@ -131,8 +137,13 @@ class MLWorker extends EventEmitter {
                   pending.resolve({
                     isAnomaly: msg.isAnomaly,
                     score: msg.score,
-                    status: "success",
+                    status: msg.status ?? "success",
                     latency_ms: msg.latency_ms,
+                    ...(msg.applicability ? { applicability: msg.applicability } : {}),
+                    ...(msg.domain ? { domain: msg.domain } : {}),
+                    ...(msg.modelId ? { modelId: msg.modelId } : {}),
+                    ...(msg.modelVersion ? { modelVersion: msg.modelVersion } : {}),
+                    ...(msg.reason ? { reason: msg.reason } : {}),
                   });
                 }
               }

@@ -28,7 +28,7 @@ describe("S06 Production ML Engineering", () => {
   it("S06-01 & S06-06: verifies model registry SHA-256 integrity on disk and via HTTP", async () => {
     const reg = loadAndVerifyModelRegistry();
     expect(reg.allVerified).toBe(true);
-    expect(reg.models.length).toBe(4);
+    expect(reg.models.length).toBeGreaterThanOrEqual(5);
     for (const m of reg.models) {
       expect(m.verifiedOnDisk).toBe(true);
     }

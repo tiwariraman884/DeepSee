@@ -1,0 +1,11 @@
+# DeepSea Guardian — T06 Implementation Plan
+
+- **Branch:** ***REMOVED***fix/critical-stabilization***REMOVED*** | **Starting Commit:** ***REMOVED***bbb51eb***REMOVED***
+- **Scope:** ***REMOVED***FPC-016***REMOVED*** (available-data scientific ML validation), ***REMOVED***FPC-029***REMOVED*** (species confidence & OOD evaluation), coastal domain-shift remediation, model applicability safeguards, and candidate integration.
+- **Execution Sequence:**
+  1. Verify T05 dataset hashes, split boundaries, and zero train/val/test leakage.
+  2. Reproduce original synthetic baseline (***REMOVED***ml/anomaly_model.pkl***REMOVED***) and quantify coastal domain shift (***REMOVED***KS***REMOVED***, ***REMOVED***Wasserstein***REMOVED***, ***REMOVED***PSI***REMOVED***).
+  3. Evaluate MobileNetV3-Small and Random Forest fallback uncertainty (***REMOVED***maxProb***REMOVED***, normalized entropy, top-2 margin, pixel std) on known samples & synthetic OOD/degraded inputs.
+  4. Implement ***REMOVED***MODEL_NOT_APPLICABLE***REMOVED*** domain guard in ***REMOVED***ml/predict_server.py***REMOVED*** ***REMOVED*** ***REMOVED***backend/src/routes/sensors.ts***REMOVED*** and species uncertainty states (***REMOVED***IDENTIFIED***REMOVED***, ***REMOVED***UNCERTAIN***REMOVED***, ***REMOVED***UNSUPPORTED_INPUT***REMOVED***, ***REMOVED***INVALID_INPUT***REMOVED***) in ***REMOVED***ml/classify_species_server.py***REMOVED***.
+  5. Train bounded coastal ***REMOVED***IsolationForest***REMOVED*** candidates on ***REMOVED***t06_train_candidates.csv***REMOVED*** (***REMOVED***3,835***REMOVED*** rows), calibrate threshold on ***REMOVED***t06_val_candidates.csv***REMOVED*** (***REMOVED***2,400***REMOVED*** rows), compare against ***REMOVED***RobustZScore***REMOVED***, ***REMOVED***LocalOutlierFactor***REMOVED***, and ***REMOVED***OneClassSVM***REMOVED***, and evaluate once on untouched ***REMOVED***t06_test_candidates.csv***REMOVED*** (***REMOVED***1,248***REMOVED*** rows).
+  6. Register ***REMOVED***isolation-forest-coastal***REMOVED*** (***REMOVED***v1.0.0-coastal***REMOVED***) in ***REMOVED***ml/model_registry.json***REMOVED***, verify backend PG16 ***REMOVED*** frontend ***REMOVED*** Playwright checks, and update FPC closure docs.
