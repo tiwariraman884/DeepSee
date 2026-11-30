@@ -100,6 +100,45 @@ interface VerifiedToken {
  *   - ***REMOVED***exp***REMOVED*** is present and in the future (an absent ***REMOVED***exp***REMOVED*** is NOT accepted —
  *     previously any token without an expiry was honoured forever)
  */
+
+// ─── Token denylist (logout revocation) ──────────────────────────────────────
+// In-process store keyed by the token's signature (the last segment of the JWT).
+// Entries self-expire at the token's own ***REMOVED***exp***REMOVED*** to bound memory growth.
+// Survives for the lifetime of the process — a restart clears it, which is
+// acceptable because a restart also invalidates every in-flight connection.
+// For multi-process deployments, replace with a Redis SET with EXPIREAT.
+interface DenyEntry { exp: number }
+const _denylist = new Map<string, DenyEntry>();
+
+// Sweep expired entries every 15 minutes.
+const _denySweep = setInterval(() => {
+  const now = Math.floor(Date.now() / 1000);
+  for (const [sig, entry] of _denylist) {
+    if (entry.exp < now) _denylist.delete(sig);
+  }
+}, 15 * 60 * 1000);
+_denySweep.unref?.();
+
+/** Revoke a raw JWT string. Safe to call with any string — invalid tokens are ignored. */
+export function revokeToken(rawToken: string): void {
+  try {
+    const parts = rawToken.split(".");
+    if (parts.length !== 3) return;
+    const payload = JSON.parse(fromB64url(parts[1]));
+    if (typeof payload?.exp !== "number") return;
+    _denylist.set(parts[2], { exp: payload.exp });
+  } catch { /* ignore */ }
+}
+
+/** Clear the denylist — test teardown only. */
+export function clearDenylistForTests(): void {
+  _denylist.clear();
+}
+
+function isRevoked(sig: string): boolean {
+  return _denylist.has(sig);
+}
+
 function verifyTokenImpl(token: string): VerifiedToken | null {
   try {
     const parts = token.split(".");
@@ -112,6 +151,10 @@ function verifyTokenImpl(token: string): VerifiedToken | null {
     const unsigned = ***REMOVED***${headerB64}.${bodyB64}***REMOVED***;
     const expectedSig = crypto.createHmac("sha256", SECRET!).update(unsigned).digest("base64url");
     if (!safeEqual(sig, expectedSig)) return null;
+
+    // Check denylist before decoding the payload — revoked tokens are rejected
+    // regardless of signature validity or expiry.
+    if (isRevoked(sig)) return null;
 
     const payload = JSON.parse(fromB64url(bodyB64));
     if (typeof payload?.exp !== "number") return null;

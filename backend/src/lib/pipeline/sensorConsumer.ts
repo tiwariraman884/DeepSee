@@ -82,12 +82,19 @@ export class SensorConsumer {
         return;
       }
 
+      const trustedSensor = await dbQueryOne<{ id: string }>(
+        "SELECT id FROM sensors WHERE id = $1",
+        [reading.sensorId]
+      );
       const mlResult = await mlWorker.predict({
         temperature: reading.temperature ?? 3.5,
         ph: reading.ph ?? 8.1,
         salinity: reading.salinity ?? 34.5,
         oxygen: reading.oxygen ?? 5.0,
         turbidity: reading.turbidity ?? 0.5,
+        stationId: trustedSensor?.id ?? reading.sensorId,
+        ...(reading.source ? { source: reading.source } : {}),
+        ...((reading as any).provider ? { provider: (reading as any).provider } : {}),
       });
 
       if (mlResult.status === "not_applicable" || mlResult.applicability === "MODEL_NOT_APPLICABLE") {

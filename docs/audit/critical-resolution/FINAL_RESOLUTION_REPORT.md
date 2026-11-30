@@ -24,8 +24,8 @@ All ten critical issues have been assessed. Gate A (Repository and Security Safe
 ## Critical Blocker
 
 **CIRM-03 is BLOCKED**: Credential rotation requires user action:
-1. ***REMOVED***ADMIN_PASSWORD="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** in ***REMOVED***.env***REMOVED*** must be rotated
-2. ***REMOVED***AUTH_SECRET="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** in ***REMOVED***.env***REMOVED*** must be rotated
+1. ***REMOVED***ADMIN_PASSWORD***REMOVED*** in ***REMOVED***.env***REMOVED*** (***REMOVED***<REDACTED>***REMOVED***) must be rotated
+2. ***REMOVED***AUTH_SECRET***REMOVED*** in ***REMOVED***.env***REMOVED*** (***REMOVED***<REDACTED>***REMOVED***) must be rotated
 3. Historical credential remains in git history at commits 4bad035, 8ca2d32, 1d84505
 
 No commit or push will be performed without explicit user approval.

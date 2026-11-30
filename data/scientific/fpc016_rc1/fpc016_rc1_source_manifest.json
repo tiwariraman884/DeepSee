@@ -1,0 +1,536 @@
+{
+  "provider": "noaa_nerrs_swmp",
+  "datasetId": "NERRS-SWMP-2025-10",
+  "retrievedAt": "2026-11-30T19:03:49Z",
+  "dateRange": {
+    "from": "10/01/2025",
+    "to": "10/30/2025"
+  },
+  "note": "Only the four named stations were acquired (no archive download). The three T06 stations keep their existing sha256 in noaa_nerrs/manifest.json.",
+  "stations": {
+    "hudtswq": {
+      "acquisitionMode": "already_present",
+      "file": "data/scientific/noaa_nerrs/hudtswq_2025_10.csv",
+      "sha256": "11610d5ac272b80ec296460f76a63ba29b506d8f7fd92b9cdced2769e485087e",
+      "sourceUrls": {
+        "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=hudtswq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=hudtswq&fromDate=10/01/2025&toDate=10/30/2025",
+        "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=hudtswq&fromDate=10/01/2025&toDate=10/30/2025",
+        "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=hudtswq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=hudtswq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=hudtswq&fromDate=10/01/2025&toDate=10/30/2025"
+      },
+      "declaredUnits": {
+        "temperature": "degC",
+        "salinity": "PSU",
+        "oxygen": "mg/L",
+        "ph": "standard_units",
+        "turbidity": "FNU/NTU (SWMP sensor-equivalent)"
+      },
+      "qcAcceptableFlags": [
+        0,
+        1,
+        4,
+        5
+      ],
+      "totalRowsRead": 2880,
+      "invalidTimestamps": 0,
+      "duplicateTimestamps(count)": 0,
+      "fullyDuplicatedRows(count)": 0,
+      "rowsWithExactDuplicateObservations": 0,
+      "duplicateCheckNote": "checked on (StationCode, DateTimeStamp) and on the full observation tuple",
+      "parseNote": "ts built from pandas parse_errors=coerce; rmw parse_errors=coerce",
+      "samplingCadenceMinutes": {
+        "15.0": 2879
+      },
+      "temporalGapsGt15Min": 0,
+      "maxTemporalGapMinutes": 15.0,
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "timezoneNote": "station local standard time (GMT-5); preserved as supplied"
+    },
+    "cbvtcwq": {
+      "acquisitionMode": "already_present",
+      "file": "data/scientific/noaa_nerrs/cbvtcwq_2025_10.csv",
+      "sha256": "67c92f58928e3e680161020030f516676fd550656731fdff786598f6d17658d7",
+      "sourceUrls": {
+        "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=cbvtcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=cbvtcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=cbvtcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=cbvtcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=cbvtcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=cbvtcwq&fromDate=10/01/2025&toDate=10/30/2025"
+      },
+      "declaredUnits": {
+        "temperature": "degC",
+        "salinity": "PSU",
+        "oxygen": "mg/L",
+        "ph": "standard_units",
+        "turbidity": "FNU/NTU (SWMP sensor-equivalent)"
+      },
+      "qcAcceptableFlags": [
+        0,
+        1,
+        4,
+        5
+      ],
+      "totalRowsRead": 2880,
+      "invalidTimestamps": 0,
+      "duplicateTimestamps(count)": 0,
+      "fullyDuplicatedRows(count)": 0,
+      "rowsWithExactDuplicateObservations": 0,
+      "duplicateCheckNote": "checked on (StationCode, DateTimeStamp) and on the full observation tuple",
+      "parseNote": "ts built from pandas parse_errors=coerce; rmw parse_errors=coerce",
+      "samplingCadenceMinutes": {
+        "15.0": 2879
+      },
+      "temporalGapsGt15Min": 0,
+      "maxTemporalGapMinutes": 15.0,
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "timezoneNote": "station local standard time (GMT-5); preserved as supplied"
+    },
+    "sapdcwq": {
+      "acquisitionMode": "already_present",
+      "file": "data/scientific/noaa_nerrs/sapdcwq_2025_10.csv",
+      "sha256": "1976436e307c3035bbdf24749949c9eb1cfa253418d5bbc936add10a1616885f",
+      "sourceUrls": {
+        "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=sapdcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=sapdcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=sapdcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=sapdcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=sapdcwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=sapdcwq&fromDate=10/01/2025&toDate=10/30/2025"
+      },
+      "declaredUnits": {
+        "temperature": "degC",
+        "salinity": "PSU",
+        "oxygen": "mg/L",
+        "ph": "standard_units",
+        "turbidity": "FNU/NTU (SWMP sensor-equivalent)"
+      },
+      "qcAcceptableFlags": [
+        0,
+        1,
+        4,
+        5
+      ],
+      "totalRowsRead": 2880,
+      "invalidTimestamps": 0,
+      "duplicateTimestamps(count)": 0,
+      "fullyDuplicatedRows(count)": 0,
+      "rowsWithExactDuplicateObservations": 0,
+      "duplicateCheckNote": "checked on (StationCode, DateTimeStamp) and on the full observation tuple",
+      "parseNote": "ts built from pandas parse_errors=coerce; rmw parse_errors=coerce",
+      "samplingCadenceMinutes": {
+        "15.0": 2879
+      },
+      "temporalGapsGt15Min": 0,
+      "maxTemporalGapMinutes": 15.0,
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "timezoneNote": "station local standard time (GMT-5); preserved as supplied"
+    },
+    "grblrwq": {
+      "acquisitionMode": "already_present",
+      "file": "data/scientific/noaa_nerrs/grblrwq_2025_10.csv",
+      "sha256": "34ad8f81aef721c0df6ecc86acff8136e1c8875da199cb8ea7b5723029f16899",
+      "sourceUrls": {
+        "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=grblrwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=grblrwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=grblrwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=grblrwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=grblrwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=grblrwq&fromDate=10/01/2025&toDate=10/30/2025"
+      },
+      "declaredUnits": {
+        "temperature": "degC",
+        "salinity": "PSU",
+        "oxygen": "mg/L",
+        "ph": "standard_units",
+        "turbidity": "FNU/NTU (SWMP sensor-equivalent)"
+      },
+      "qcAcceptableFlags": [
+        0,
+        1,
+        4,
+        5
+      ],
+      "totalRowsRead": 2880,
+      "invalidTimestamps": 0,
+      "duplicateTimestamps(count)": 0,
+      "fullyDuplicatedRows(count)": 0,
+      "rowsWithExactDuplicateObservations": 0,
+      "duplicateCheckNote": "checked on (StationCode, DateTimeStamp) and on the full observation tuple",
+      "parseNote": "ts built from pandas parse_errors=coerce; rmw parse_errors=coerce",
+      "samplingCadenceMinutes": {
+        "15.0": 2879
+      },
+      "temporalGapsGt15Min": 0,
+      "maxTemporalGapMinutes": 15.0,
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "timezoneNote": "station local standard time (GMT-6); preserved as supplied"
+    }
+  },
+  "qcPerFeature": {
+    "hudtswq": {
+      "temperature": {
+        "column": "Temp",
+        "flagColumn": "F_Temp",
+        "units": "degC",
+        "flagDistribution": {
+          "0.0": 2879,
+          "nan": 1
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 1,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2879,
+        "physicalRangeObserved": [
+          11.3,
+          21.7
+        ]
+      },
+      "salinity": {
+        "column": "Sal",
+        "flagColumn": "F_Sal",
+        "units": "PSU",
+        "flagDistribution": {
+          "0.0": 2879,
+          "nan": 1
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 1,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2879,
+        "physicalRangeObserved": [
+          0.1,
+          0.2
+        ]
+      },
+      "oxygen": {
+        "column": "DO_mgl",
+        "flagColumn": "F_DO_mgl",
+        "units": "mg/L",
+        "flagDistribution": {
+          "0.0": 2879,
+          "nan": 1
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 1,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2879,
+        "physicalRangeObserved": [
+          3.3,
+          9.8
+        ]
+      },
+      "ph": {
+        "column": "pH",
+        "flagColumn": "F_pH",
+        "units": "standard_units",
+        "flagDistribution": {
+          "0.0": 2879,
+          "nan": 1
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 1,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2879,
+        "physicalRangeObserved": [
+          6.9,
+          7.8
+        ]
+      },
+      "turbidity": {
+        "column": "Turb",
+        "flagColumn": "F_Turb",
+        "units": "FNU/NTU (SWMP sensor-equivalent)",
+        "flagDistribution": {
+          "0.0": 2878,
+          "nan": 2
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 1,
+        "qcNotAcceptableCount": 1,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2878,
+        "physicalRangeObserved": [
+          1.0,
+          144.0
+        ]
+      }
+    },
+    "cbvtcwq": {
+      "temperature": {
+        "column": "Temp",
+        "flagColumn": "F_Temp",
+        "units": "degC",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          13.0,
+          24.0
+        ]
+      },
+      "salinity": {
+        "column": "Sal",
+        "flagColumn": "F_Sal",
+        "units": "PSU",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          8.3,
+          19.5
+        ]
+      },
+      "oxygen": {
+        "column": "DO_mgl",
+        "flagColumn": "F_DO_mgl",
+        "units": "mg/L",
+        "flagDistribution": {
+          "0.0": 2877,
+          "nan": 3
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 3,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2877,
+        "physicalRangeObserved": [
+          3.8,
+          10.1
+        ]
+      },
+      "ph": {
+        "column": "pH",
+        "flagColumn": "F_pH",
+        "units": "standard_units",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          7.1,
+          8.2
+        ]
+      },
+      "turbidity": {
+        "column": "Turb",
+        "flagColumn": "F_Turb",
+        "units": "FNU/NTU (SWMP sensor-equivalent)",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          7.0,
+          140.0
+        ]
+      }
+    },
+    "sapdcwq": {
+      "temperature": {
+        "column": "Temp",
+        "flagColumn": "F_Temp",
+        "units": "degC",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          16.3,
+          30.4
+        ]
+      },
+      "salinity": {
+        "column": "Sal",
+        "flagColumn": "F_Sal",
+        "units": "PSU",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          20.5,
+          32.1
+        ]
+      },
+      "oxygen": {
+        "column": "DO_mgl",
+        "flagColumn": "F_DO_mgl",
+        "units": "mg/L",
+        "flagDistribution": {
+          "0.0": 2719,
+          "nan": 161
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 161,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2719,
+        "physicalRangeObserved": [
+          1.1,
+          7.4
+        ]
+      },
+      "ph": {
+        "column": "pH",
+        "flagColumn": "F_pH",
+        "units": "standard_units",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          7.0,
+          7.9
+        ]
+      },
+      "turbidity": {
+        "column": "Turb",
+        "flagColumn": "F_Turb",
+        "units": "FNU/NTU (SWMP sensor-equivalent)",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          5.0,
+          106.0
+        ]
+      }
+    },
+    "grblrwq": {
+      "temperature": {
+        "column": "Temp",
+        "flagColumn": "F_Temp",
+        "units": "degC",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          11.9,
+          21.9
+        ]
+      },
+      "salinity": {
+        "column": "Sal",
+        "flagColumn": "F_Sal",
+        "units": "PSU",
+        "flagDistribution": {
+          "0.0": 2879,
+          "nan": 1
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 1,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2879,
+        "physicalRangeObserved": [
+          26.9,
+          29.9
+        ]
+      },
+      "oxygen": {
+        "column": "DO_mgl",
+        "flagColumn": "F_DO_mgl",
+        "units": "mg/L",
+        "flagDistribution": {
+          "0.0": 2879,
+          "nan": 1
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 1,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2879,
+        "physicalRangeObserved": [
+          3.7,
+          10.2
+        ]
+      },
+      "ph": {
+        "column": "pH",
+        "flagColumn": "F_pH",
+        "units": "standard_units",
+        "flagDistribution": {
+          "0": 2880
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 0,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2880,
+        "physicalRangeObserved": [
+          7.3,
+          8.1
+        ]
+      },
+      "turbidity": {
+        "column": "Turb",
+        "flagColumn": "F_Turb",
+        "units": "FNU/NTU (SWMP sensor-equivalent)",
+        "flagDistribution": {
+          "0.0": 2875,
+          "nan": 5
+        },
+        "suspectFlag1Count": 0,
+        "missingValueCount": 5,
+        "qcNotAcceptableCount": 0,
+        "outOfPlausibleBoundsCount": 0,
+        "usableCount": 2875,
+        "physicalRangeObserved": [
+          1.0,
+          18.0
+        ]
+      }
+    }
+  }
+}

@@ -1,9 +1,9 @@
 """
 DeepSea ML Inference Server
 ============================
-Ye ek long-running Python process hai jo model ko SIRF EK BAAR
-RAM mein load karta hai aur phir stdin se har request ko milliseconds
-mein process karta hai — bar bar model load nahi hota.
+Long-running Python process that loads the anomaly model into RAM once at
+startup and processes each prediction request from stdin in milliseconds —
+no repeated model loading on every request.
 
 Architecture:
   Node.js → stdin (JSON line) → predict_server.py → stdout (JSON line) → Node.js
@@ -61,6 +61,9 @@ def _in_deep_ocean_domain(data: dict) -> bool:
         and 4.0 <= float(data["ph"]) <= 9.5
     )
 
+SUPPORTED_COASTAL_STATIONS = {"apaebwq", "elksmwq", "pdbbywq"}
+SYNTHETIC_SOURCES = {"synthetic", "demo", "simulation", "simulated", "hardware"}
+
 def _in_coastal_domain(data: dict) -> bool:
     return (
         -2.5 <= float(data["temperature"]) <= 35.0
@@ -70,6 +73,18 @@ def _in_coastal_domain(data: dict) -> bool:
         and 4.0 <= float(data["ph"]) <= 10.0
     )
 
+def _coastal_station_applicable(data: dict) -> bool:
+    station = str(data.get("stationCode") or data.get("stationId") or data.get("site_no") or "").strip().lower()
+    source = str(data.get("source") or "").strip().lower()
+    provider = str(data.get("provider") or "").strip().lower()
+    if source in SYNTHETIC_SOURCES and not provider:
+        return True
+    if station in SUPPORTED_COASTAL_STATIONS and provider in ("", "noaa_nerrs_swmp", "noaa"):
+        return True
+    if station or provider or source in ("observed", "historical", "replay"):
+        return False
+    return True
+
 def predict(model, scaler, coastal, data: dict) -> dict:
     t0 = time.perf_counter()
     req_domain = str(data.get("domain") or "auto").lower()
@@ -77,7 +92,7 @@ def predict(model, scaler, coastal, data: dict) -> dict:
 
     use_coastal = False
     if req_domain == "coastal":
-        if coastal is None or not _in_coastal_domain(data):
+        if coastal is None or not _in_coastal_domain(data) or not _coastal_station_applicable(data):
             return {
                 "isAnomaly": False,
                 "score": 0.0,
@@ -85,7 +100,7 @@ def predict(model, scaler, coastal, data: dict) -> dict:
                 "applicability": "MODEL_NOT_APPLICABLE",
                 "domain": "coastal",
                 "modelId": "isolation-forest-coastal",
-                "reason": "Input outside validated coastal estuarine domain or coastal artifact unavailable",
+                "reason": "Input outside validated coastal station coverage (apaebwq, elksmwq, pdbbywq) or domain",
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 3),
             }
         use_coastal = True
@@ -104,7 +119,7 @@ def predict(model, scaler, coastal, data: dict) -> dict:
     else:
         if _in_deep_ocean_domain(data):
             use_coastal = False
-        elif coastal is not None and _in_coastal_domain(data):
+        elif coastal is not None and _in_coastal_domain(data) and _coastal_station_applicable(data):
             use_coastal = True
         else:
             return {

@@ -83,3 +83,37 @@ Thumbs.db
 hardware/esp32/src/config.h
 hardware/**/secrets.h
 hardware/**/*credentials*
+
+# Temporary diagnostic / scratch files (never commit)
+tmp-*.js
+tmp-*.cjs
+tmp-*.mjs
+tmp_*.ts
+tmp_*.py
+tmp_*.js
+tmp_rc2_*.txt
+backend/tmp-*.js
+backend/tmp_*.ts
+backend/tmp-*.ts
+
+# Kiro IDE workspace metadata
+.kilo/
+
+# Isolated git clone used for history remediation
+isolated.clone/
+
+# Ad-hoc QA scripts (tracked individually if needed; ignore by default)
+.qa-*.mjs
+.qa-*.cjs
+.audit-*.mjs
+.check-*.mjs
+.scan-*.cjs
+scrolled.mjs
+login-check.mjs
+
+# Screenshot artefacts at repo root
+dashboard.png
+dashboard-1440.png
+features.png
+features2.png
+home.png

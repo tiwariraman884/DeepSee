@@ -1,20 +1,21 @@
 /**
- * DeepSea ML Worker (Pre-loaded Model Manager)
+ * DeepSea ML Worker — Pre-loaded Model Manager
  * ==============================================
- * Ye Node.js module ek long-running Python process maintain karta hai
- * jo anomaly model ko RAM mein loaded rakhta hai.
+ * Maintains a long-running Python child process that keeps the anomaly model
+ * loaded in RAM. This avoids spawning a new Python process (and reloading the
+ * model) on every prediction request.
  *
- * PROBLEM PEHLE:
- *   Har /api/sensors/predict request par:
- *   → python spawn karo (100-500ms overhead)
- *   → model load karo (300ms***REMOVED***)
- *   → predict karo
- *   Total: ~500-800ms per request ❌
+ * Without this worker:
+ *   Each /api/sensors/predict request would:
+ *   → spawn python (100–500 ms overhead)
+ *   → load the model (~300 ms)
+ *   → run the prediction
+ *   Total: ~500–800 ms per request
  *
- * SOLUTION ABHI:
- *   Server start pe: python spawn karo ***REMOVED*** model RAM mein load karo
- *   Har request par: stdin mein JSON bhejo, stdout se result lo
- *   Total: ~1-5ms per request ✅ (100x faster!)
+ * With this worker:
+ *   Server start: spawn python once ***REMOVED*** load model into RAM
+ *   Each request: write JSON to stdin, read result from stdout
+ *   Total: ~1–5 ms per request (100× faster)
  *
  * Protocol: NDJSON (Newline-Delimited JSON) over stdin/stdout
  */
@@ -40,6 +41,10 @@ export interface MLPredictionInput {
   oxygen: number;
   turbidity: number;
   domain?: "auto" | "coastal" | "deep_ocean";
+  stationId?: string;
+  stationCode?: string;
+  source?: string;
+  provider?: string;
 }
 
 export interface MLPredictionResult {

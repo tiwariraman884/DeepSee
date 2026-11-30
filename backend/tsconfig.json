@@ -16,5 +16,6 @@
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["src/**/*", "jest.setup.ts", "**/*.test.ts"]
+  "include": ["src/**/*", "jest.setup.ts", "**/*.test.ts"],
+  "exclude": ["src/tmp_rc2_prepare_db.ts", "tmp_rc2_diag.ts", "tmp_rc2_pg_diag.ts", "tmp_rc2_prepare_db.ts", "tmp_rc2_probe.ts"]
 }

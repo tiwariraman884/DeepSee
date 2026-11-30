@@ -1,0 +1,648 @@
+{
+  "generatedAt": "2026-11-30T19:03:49Z",
+  "scope": "dataset preparation only \u2014 no training, no threshold tuning, no artifact changes",
+  "features": [
+    "temperature",
+    "ph",
+    "salinity",
+    "oxygen",
+    "turbidity"
+  ],
+  "units": {
+    "temperature": "degC",
+    "salinity": "PSU",
+    "oxygen": "mg/L",
+    "ph": "standard_units",
+    "turbidity": "FNU/NTU (SWMP sensor-equivalent)"
+  },
+  "qcRules": "NOAA NERRS F_* in {0,1,4,5}; plausibility bounds enforced; no imputation",
+  "labelPolicy": "observed partitions unlabelled (label=0 means 'not a synthetic anomaly'); synthetic anomalies isolated in their own labelled file",
+  "partitions": {
+    "dev_train": {
+      "file": "data/scientific/fpc016_rc1/fpc016_rc1_dev_train.csv",
+      "rows": 5274,
+      "stations": [
+        "apaebwq",
+        "hudtswq",
+        "pdbbywq"
+      ],
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-20 23:45",
+      "sha256": "0832351b57aedf026e5befa7295fe69aee9e2786b903f488cbd561ad0cbd9b29",
+      "syntheticRows": 0
+    },
+    "dev_val": {
+      "file": "data/scientific/fpc016_rc1/fpc016_rc1_dev_val.csv",
+      "rows": 2877,
+      "stations": [
+        "cbvtcwq",
+        "elksmwq"
+      ],
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-15 23:45",
+      "sha256": "bf6114d90f44cc568ed89756ec8f48451e71dbfb557a2711bddb5fe11a34eb5b",
+      "syntheticRows": 0
+    },
+    "dev_test": {
+      "file": "data/scientific/fpc016_rc1/fpc016_rc1_dev_test.csv",
+      "rows": 1391,
+      "stations": [
+        "sapdcwq"
+      ],
+      "dateStart": "2025-10-16 12:15",
+      "dateEnd": "2025-10-30 23:45",
+      "sha256": "d12c724347025a71ec177a9e4f0feca4517bf0be2b447ca4f7665552c3157000",
+      "syntheticRows": 0
+    }
+  },
+  "evaluationHoldout": {
+    "file": "data/scientific/fpc016_rc1/fpc016_rc1_eval_holdout_grblrwq.csv",
+    "rows": 2874,
+    "stations": [
+      "grblrwq"
+    ],
+    "dateStart": "2025-10-01 00:00",
+    "dateEnd": "2025-10-30 23:45",
+    "sha256": "d4ce11f619c6eeed28ef7699110cfbfbf4ce557feb751847493a8d075dfa03a2",
+    "usage": "RESERVED FOR EVALUATION ONLY \u2014 excluded from every development partition"
+  },
+  "syntheticAnomalies": {
+    "file": "data/scientific/fpc016_rc1/fpc016_rc1_synthetic_labelled_anomalies.csv",
+    "rows": 300,
+    "seed": 20261130,
+    "stations": [
+      "apaebwq",
+      "cbvtcwq",
+      "elksmwq",
+      "hudtswq",
+      "pdbbywq"
+    ],
+    "sha256": "e7b42df1caf5e9c6bce5d1b2f019648bec627de3e4a1c40dfe33cfdf1f68625b",
+    "keptSeparateBecause": "synthetic rows are LABELLED and must never be merged into observed unlabelled partitions"
+  },
+  "leakage": {
+    "rowOverlap_train_val": 0,
+    "rowOverlap_train_test": 0,
+    "rowOverlap_val_test": 0,
+    "stationOverlap_train_val": [],
+    "stationOverlap_train_test": [],
+    "stationOverlap_val_test": [],
+    "holdoutRowsInDevPartitions": 0,
+    "syntheticRowsInObservedPartitions": 0,
+    "duplicateRowsWithinPartitions": {
+      "dev_train": 0,
+      "dev_val": 0,
+      "dev_test": 0
+    },
+    "noLeakage": true
+  },
+  "perStationDistributions": {
+    "apaebwq": {
+      "rows": 1918,
+      "partition": "dev_train",
+      "features": {
+        "temperature": {
+          "min": 22.6,
+          "q10": 24.5,
+          "q25": 25.2,
+          "median": 25.9,
+          "q75": 27.1,
+          "q90": 28.3,
+          "max": 29.3,
+          "mean": 26.1047,
+          "std": 1.3899
+        },
+        "ph": {
+          "min": 7.3,
+          "q10": 7.7,
+          "q25": 7.9,
+          "median": 8.0,
+          "q75": 8.0,
+          "q90": 8.1,
+          "max": 8.2,
+          "mean": 7.9276,
+          "std": 0.1548
+        },
+        "salinity": {
+          "min": 16.6,
+          "q10": 21.5,
+          "q25": 23.8,
+          "median": 25.8,
+          "q75": 28.1,
+          "q90": 29.8,
+          "max": 32.3,
+          "mean": 25.7176,
+          "std": 3.2709
+        },
+        "oxygen": {
+          "min": 0.6,
+          "q10": 3.67,
+          "q25": 5.1,
+          "median": 6.4,
+          "q75": 7.2,
+          "q90": 7.9,
+          "max": 10.1,
+          "mean": 6.0544,
+          "std": 1.6815
+        },
+        "turbidity": {
+          "min": 3.0,
+          "q10": 3.0,
+          "q25": 4.0,
+          "median": 6.0,
+          "q75": 9.0,
+          "q90": 12.0,
+          "max": 60.0,
+          "mean": 7.121,
+          "std": 4.2259
+        }
+      }
+    },
+    "cbvtcwq": {
+      "rows": 1437,
+      "partition": "dev_val",
+      "features": {
+        "temperature": {
+          "min": 17.1,
+          "q10": 17.8,
+          "q25": 18.6,
+          "median": 20.3,
+          "q75": 22.0,
+          "q90": 23.0,
+          "max": 24.0,
+          "mean": 20.2715,
+          "std": 1.9214
+        },
+        "ph": {
+          "min": 7.1,
+          "q10": 7.3,
+          "q25": 7.5,
+          "median": 7.7,
+          "q75": 7.8,
+          "q90": 7.9,
+          "max": 8.2,
+          "mean": 7.6589,
+          "std": 0.2303
+        },
+        "salinity": {
+          "min": 8.3,
+          "q10": 10.9,
+          "q25": 12.6,
+          "median": 13.8,
+          "q75": 14.6,
+          "q90": 15.0,
+          "max": 15.3,
+          "mean": 13.3571,
+          "std": 1.5722
+        },
+        "oxygen": {
+          "min": 3.9,
+          "q10": 5.4,
+          "q25": 6.3,
+          "median": 7.1,
+          "q75": 7.8,
+          "q90": 8.4,
+          "max": 10.0,
+          "mean": 7.0349,
+          "std": 1.1515
+        },
+        "turbidity": {
+          "min": 15.0,
+          "q10": 21.0,
+          "q25": 24.0,
+          "median": 32.0,
+          "q75": 46.0,
+          "q90": 64.4,
+          "max": 140.0,
+          "mean": 38.4099,
+          "std": 19.5543
+        }
+      }
+    },
+    "elksmwq": {
+      "rows": 1440,
+      "partition": "dev_val",
+      "features": {
+        "temperature": {
+          "min": 15.3,
+          "q10": 16.4,
+          "q25": 16.9,
+          "median": 17.8,
+          "q75": 18.7,
+          "q90": 19.9,
+          "max": 20.6,
+          "mean": 17.8794,
+          "std": 1.2516
+        },
+        "ph": {
+          "min": 7.8,
+          "q10": 7.9,
+          "q25": 8.0,
+          "median": 8.1,
+          "q75": 8.2,
+          "q90": 8.3,
+          "max": 8.4,
+          "mean": 8.0706,
+          "std": 0.1321
+        },
+        "salinity": {
+          "min": 33.6,
+          "q10": 34.3,
+          "q25": 34.5,
+          "median": 34.6,
+          "q75": 34.7,
+          "q90": 35.1,
+          "max": 36.2,
+          "mean": 34.638,
+          "std": 0.3638
+        },
+        "oxygen": {
+          "min": 3.7,
+          "q10": 5.2,
+          "q25": 5.8,
+          "median": 6.8,
+          "q75": 7.8,
+          "q90": 8.7,
+          "max": 10.3,
+          "mean": 6.8673,
+          "std": 1.3178
+        },
+        "turbidity": {
+          "min": 2.0,
+          "q10": 4.0,
+          "q25": 5.0,
+          "median": 7.0,
+          "q75": 14.0,
+          "q90": 20.0,
+          "max": 319.0,
+          "mean": 11.7382,
+          "std": 17.8487
+        }
+      }
+    },
+    "grblrwq": {
+      "rows": 2874,
+      "partition": "evaluation_holdout",
+      "features": {
+        "temperature": {
+          "min": 11.9,
+          "q10": 12.7,
+          "q25": 13.2,
+          "median": 14.2,
+          "q75": 18.7,
+          "q90": 19.8,
+          "max": 21.9,
+          "mean": 15.453,
+          "std": 2.8582
+        },
+        "ph": {
+          "min": 7.3,
+          "q10": 7.5,
+          "q25": 7.6,
+          "median": 7.8,
+          "q75": 7.9,
+          "q90": 8.0,
+          "max": 8.1,
+          "mean": 7.7404,
+          "std": 0.1761
+        },
+        "salinity": {
+          "min": 26.9,
+          "q10": 27.6,
+          "q25": 27.9,
+          "median": 28.3,
+          "q75": 28.9,
+          "q90": 29.3,
+          "max": 29.9,
+          "mean": 28.3984,
+          "std": 0.6218
+        },
+        "oxygen": {
+          "min": 3.7,
+          "q10": 5.4,
+          "q25": 6.0,
+          "median": 7.1,
+          "q75": 7.8,
+          "q90": 8.47,
+          "max": 10.2,
+          "mean": 6.9786,
+          "std": 1.183
+        },
+        "turbidity": {
+          "min": 1.0,
+          "q10": 2.0,
+          "q25": 2.0,
+          "median": 3.0,
+          "q75": 4.0,
+          "q90": 5.0,
+          "max": 18.0,
+          "mean": 3.191,
+          "std": 1.4145
+        }
+      }
+    },
+    "hudtswq": {
+      "rows": 1439,
+      "partition": "dev_train",
+      "features": {
+        "temperature": {
+          "min": 14.5,
+          "q10": 16.5,
+          "q25": 17.4,
+          "median": 19.1,
+          "q75": 20.1,
+          "q90": 20.6,
+          "max": 21.7,
+          "mean": 18.7468,
+          "std": 1.655
+        },
+        "ph": {
+          "min": 6.9,
+          "q10": 7.2,
+          "q25": 7.4,
+          "median": 7.5,
+          "q75": 7.6,
+          "q90": 7.7,
+          "max": 7.8,
+          "mean": 7.4779,
+          "std": 0.1706
+        },
+        "salinity": {
+          "min": 0.1,
+          "q10": 0.1,
+          "q25": 0.1,
+          "median": 0.1,
+          "q75": 0.1,
+          "q90": 0.1,
+          "max": 0.2,
+          "mean": 0.1058,
+          "std": 0.0235
+        },
+        "oxygen": {
+          "min": 3.3,
+          "q10": 6.8,
+          "q25": 7.5,
+          "median": 8.1,
+          "q75": 8.4,
+          "q90": 8.6,
+          "max": 9.2,
+          "mean": 7.8266,
+          "std": 0.8564
+        },
+        "turbidity": {
+          "min": 1.0,
+          "q10": 3.0,
+          "q25": 4.0,
+          "median": 5.0,
+          "q75": 7.0,
+          "q90": 9.0,
+          "max": 30.0,
+          "mean": 5.6602,
+          "std": 2.5817
+        }
+      }
+    },
+    "pdbbywq": {
+      "rows": 1917,
+      "partition": "dev_train",
+      "features": {
+        "temperature": {
+          "min": 9.6,
+          "q10": 10.9,
+          "q25": 11.2,
+          "median": 11.8,
+          "q75": 12.8,
+          "q90": 13.2,
+          "max": 14.5,
+          "mean": 11.9934,
+          "std": 0.9433
+        },
+        "ph": {
+          "min": 7.5,
+          "q10": 7.6,
+          "q25": 7.6,
+          "median": 7.7,
+          "q75": 7.8,
+          "q90": 7.8,
+          "max": 7.9,
+          "mean": 7.7063,
+          "std": 0.0931
+        },
+        "salinity": {
+          "min": 29.2,
+          "q10": 30.0,
+          "q25": 30.1,
+          "median": 30.4,
+          "q75": 30.5,
+          "q90": 30.7,
+          "max": 30.8,
+          "mean": 30.3181,
+          "std": 0.3022
+        },
+        "oxygen": {
+          "min": 4.9,
+          "q10": 6.3,
+          "q25": 6.7,
+          "median": 7.5,
+          "q75": 8.1,
+          "q90": 8.5,
+          "max": 9.9,
+          "mean": 7.4332,
+          "std": 0.8189
+        },
+        "turbidity": {
+          "min": 1.0,
+          "q10": 1.0,
+          "q25": 2.0,
+          "median": 3.0,
+          "q75": 3.0,
+          "q90": 5.0,
+          "max": 27.0,
+          "mean": 2.9296,
+          "std": 2.1706
+        }
+      }
+    },
+    "sapdcwq": {
+      "rows": 1391,
+      "partition": "dev_test",
+      "features": {
+        "temperature": {
+          "min": 16.3,
+          "q10": 19.3,
+          "q25": 20.6,
+          "median": 21.9,
+          "q75": 22.7,
+          "q90": 23.4,
+          "max": 25.0,
+          "mean": 21.5855,
+          "std": 1.646
+        },
+        "ph": {
+          "min": 7.1,
+          "q10": 7.2,
+          "q25": 7.2,
+          "median": 7.3,
+          "q75": 7.6,
+          "q90": 7.7,
+          "max": 7.8,
+          "mean": 7.3815,
+          "std": 0.2077
+        },
+        "salinity": {
+          "min": 20.5,
+          "q10": 24.8,
+          "q25": 28.9,
+          "median": 29.4,
+          "q75": 29.6,
+          "q90": 29.9,
+          "max": 31.9,
+          "mean": 28.4837,
+          "std": 2.2106
+        },
+        "oxygen": {
+          "min": 1.6,
+          "q10": 2.5,
+          "q25": 3.15,
+          "median": 4.7,
+          "q75": 6.0,
+          "q90": 6.5,
+          "max": 7.4,
+          "mean": 4.591,
+          "std": 1.541
+        },
+        "turbidity": {
+          "min": 5.0,
+          "q10": 9.0,
+          "q25": 12.0,
+          "median": 14.0,
+          "q75": 20.0,
+          "q90": 26.0,
+          "max": 75.0,
+          "mean": 16.2279,
+          "std": 6.3874
+        }
+      }
+    }
+  },
+  "salinityRegimeCoverage": {
+    "apaebwq": {
+      "medianSalinity": 25.8,
+      "regimeCounts": {
+        "polyhaline(18-30)": 1727,
+        "euhaline(>=30)": 185,
+        "mesohaline(5-18)": 6
+      },
+      "regime": "polyhaline(18-30)"
+    },
+    "cbvtcwq": {
+      "medianSalinity": 13.8,
+      "regimeCounts": {
+        "mesohaline(5-18)": 1437
+      },
+      "regime": "mesohaline(5-18)"
+    },
+    "elksmwq": {
+      "medianSalinity": 34.6,
+      "regimeCounts": {
+        "euhaline(>=30)": 1440
+      },
+      "regime": "euhaline(>=30)"
+    },
+    "grblrwq": {
+      "medianSalinity": 28.3,
+      "regimeCounts": {
+        "polyhaline(18-30)": 2874
+      },
+      "regime": "polyhaline(18-30)"
+    },
+    "hudtswq": {
+      "medianSalinity": 0.1,
+      "regimeCounts": {
+        "freshwater(<0.5)": 1439
+      },
+      "regime": "freshwater(<0.5)"
+    },
+    "pdbbywq": {
+      "medianSalinity": 30.4,
+      "regimeCounts": {
+        "euhaline(>=30)": 1728,
+        "polyhaline(18-30)": 189
+      },
+      "regime": "euhaline(>=30)"
+    },
+    "sapdcwq": {
+      "medianSalinity": 29.4,
+      "regimeCounts": {
+        "polyhaline(18-30)": 1270,
+        "euhaline(>=30)": 121
+      },
+      "regime": "polyhaline(18-30)"
+    }
+  },
+  "coverageGaps": {
+    "regimesPresentInAcquiredData": [
+      "euhaline(>=30)",
+      "freshwater(<0.5)",
+      "mesohaline(5-18)",
+      "polyhaline(18-30)"
+    ],
+    "regimesCoveredByDevStations": [
+      "euhaline(>=30)",
+      "freshwater(<0.5)",
+      "mesohaline(5-18)",
+      "polyhaline(18-30)"
+    ],
+    "regimesAbsentFromDevPartitions": [],
+    "regimesOnlyInEvaluationHoldout": [],
+    "regimeStationCountsDevOnly": {
+      "euhaline(>=30)": [
+        "apaebwq",
+        "elksmwq",
+        "pdbbywq",
+        "sapdcwq"
+      ],
+      "freshwater(<0.5)": [
+        "hudtswq"
+      ],
+      "mesohaline(5-18)": [
+        "apaebwq",
+        "cbvtcwq"
+      ],
+      "polyhaline(18-30)": [
+        "apaebwq",
+        "pdbbywq",
+        "sapdcwq"
+      ]
+    }
+  },
+  "unifiedVsRegimeFeasibility": {
+    "devStations": [
+      "apaebwq",
+      "cbvtcwq",
+      "elksmwq",
+      "hudtswq",
+      "pdbbywq",
+      "sapdcwq"
+    ],
+    "regimesWithTwoOrMoreDevStations": [
+      "euhaline(>=30)",
+      "mesohaline(5-18)",
+      "polyhaline(18-30)"
+    ],
+    "supportsRegimeComparison": true,
+    "note": "A regime-vs-unified comparison needs >=2 dev stations inside >=2 salinity regimes; counts above are computed from the prepared partitions only."
+  },
+  "preserved": {
+    "t06SplitsUnchanged": true,
+    "t06ManifestSha": "ac9f11238b06b3ca46ca92bc493c48b145a0f0410baca7f36407f748381e86bf",
+    "existingNoaaManifestUntouched": true,
+    "modelArtifactsUntouched": [
+      "ml/anomaly_model.pkl",
+      "ml/coastal_anomaly_model.pkl",
+      "ml/species_classifier.pkl",
+      "ml/species_classifier.pt"
+    ],
+    "usgsObservationsRole": "diagnostic_only \u2014 no USGS rows were acquired or added to any partition"
+  }
+}

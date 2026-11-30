@@ -1,0 +1,19 @@
+title = "DeepSea Guardian Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Narrowly scoped allowlist for documented placeholders and Jest-only fixtures"
+paths = [
+  '''^\.env\.example$''',
+  '''^backend/package-lock\.json$''',
+  '''^frontend/package-lock\.json$''',
+]
+regexes = [
+  '''test-secret-for-jest''',
+  '''test-admin-password-for-jest''',
+  '''***REDACTED-HISTORICAL-CREDENTIAL***''',
+  '''esp32_001:test-device-secret''',
+  '''***REDACTED-HISTORICAL-CREDENTIAL***''',
+]

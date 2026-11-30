@@ -71,9 +71,9 @@ No unexplained or suspicious untracked files found.
 
 ### Exposed credentials found in working tree:
 
-1. *****REMOVED***.env***REMOVED*** (gitignored, ACTIVE)**:
-   - ***REMOVED***AUTH_SECRET="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED***
-   - ***REMOVED***ADMIN_PASSWORD="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** ← **ACTIVE ADMIN CREDENTIAL**
+1. *****REMOVED***.env***REMOVED*** (gitignored, ACTIVE at time of review — subsequently rotated)**:
+   - ***REMOVED***AUTH_SECRET="<REDACTED>"***REMOVED***
+   - ***REMOVED***ADMIN_PASSWORD="<REDACTED>"***REMOVED*** ← **ACTIVE ADMIN CREDENTIAL (now rotated)**
    - ***REMOVED***ADMIN_EMAIL="admin@deepsea.io"***REMOVED***
 
 2. *****REMOVED***backend/jest.setup.ts***REMOVED*** (test-only)**:
@@ -148,7 +148,7 @@ All nine documents are consistent with the actual implementation. No discrepanci
 
 ## Actions Requiring User Approval
 
-1. Rotate ***REMOVED***ADMIN_PASSWORD***REMOVED*** (currently ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED***) in ***REMOVED***.env***REMOVED*** and all environments
-2. Rotate ***REMOVED***AUTH_SECRET***REMOVED*** (currently ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED***) in ***REMOVED***.env***REMOVED*** and all environments
+1. Rotate ***REMOVED***ADMIN_PASSWORD***REMOVED*** (***REMOVED***<REDACTED>***REMOVED***) in ***REMOVED***.env***REMOVED*** and all environments
+2. Rotate ***REMOVED***AUTH_SECRET***REMOVED*** (***REMOVED***<REDACTED>***REMOVED***) in ***REMOVED***.env***REMOVED*** and all environments
 3. Commit and push the stabilization changes
 4. Optional: Git history rewrite to purge credential from commits 4bad035, 8ca2d32, 1d84505

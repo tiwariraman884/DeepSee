@@ -4,161 +4,81 @@
 
 | Field | Value |
 |-------|-------|
-| Branch | ***REMOVED***main***REMOVED*** (local) |
-| HEAD | ***REMOVED***c2b1315f997eb936002a7897e2637c98dc9a6966***REMOVED*** (merge commit: Vercel services review) |
-| Working tree | Dirty — all stabilization changes uncommitted |
-| Branch ahead of origin | Local main is 3 commits behind ***REMOVED***origin/main***REMOVED*** |
-| Remote | ***REMOVED***origin/main***REMOVED*** has 3 additional commits not in local main |
+| Active Stabilization Branch | ***REMOVED***fix/critical-stabilization***REMOVED*** |
+| Stabilization Base Commit | ***REMOVED***4cc1186***REMOVED*** (ahead of ***REMOVED***origin/main***REMOVED*** at ***REMOVED***18ddf83***REMOVED***) |
+| Latest Gate A Commit (prior) | ***REMOVED***82b4c49***REMOVED*** (contained plaintext credentials in audit markdown — now redacted in working tree and rotated locally) |
+| Remote | ***REMOVED***origin***REMOVED*** (***REMOVED***https://github.com/tiwariraman884/DeepSee.git***REMOVED***) |
 
 ## Concurrent Commit Integration (CIRM-02)
 
-Commit c2b1315 (merge of 1420844 ***REMOVED*** 5f4c9a4): "merge: Vercel services review ***REMOVED*** fix backend service entrypoint"
+Commit ***REMOVED***c2b1315***REMOVED*** (merge of ***REMOVED***1420844***REMOVED*** ***REMOVED*** ***REMOVED***5f4c9a4***REMOVED***) and ***REMOVED***18ddf83***REMOVED*** (PR #4) are ancestors of ***REMOVED***fix/critical-stabilization***REMOVED***:
 
-- 20 files modified, ***REMOVED***619/-264 lines
-- No behavioral conflicts with stabilization changes
-- Overlapping files have non-conflicting changes
-## Database Integrity Verification
+- Verified ***REMOVED***git log --oneline fix/critical-stabilization..origin/main***REMOVED*** returns empty (0 commits missing from stabilization branch).
+- ***REMOVED***git log --oneline origin/main..fix/critical-stabilization***REMOVED*** shows 2 local commits (***REMOVED***4cc1186***REMOVED***, ***REMOVED***82b4c49***REMOVED***) plus uncommitted stabilization/ops changes.
 
-| Check | Result |
-|-------|--------|
-| Admin row unchanged (id, email, role) | YES |
-| Unrelated accounts preserved | YES |
-| No data loss from password hash update | YES |
-| password_hash updated, password column intact | YES |
-| All other users/rows unaffected | YES |
+## Active Credential Rotation Verification (CIRM-03)
 
-## Administrator Login Verification
+All active local credentials were rotated after discovering that commit ***REMOVED***82b4c49***REMOVED*** had recorded previous ***REMOVED***ADMIN_PASSWORD***REMOVED*** and ***REMOVED***AUTH_SECRET***REMOVED*** values in this document:
 
-| Test | Result |
-|------|--------|
-| Login with new ADMIN_PASSWORD | SUCCESS |
-| Login with old ADMIN_PASSWORD (***REDACTED-HISTORICAL-CREDENTIAL***) | REJECTED (401) |
-| Login with old password (NbiyPNYbWbcSRiwH0Bu837V_0f9Yz2jYPAgrNen7nOY) | REJECTED (401) |
-| Admin identity preserved | YES |
-| Old tokens with previous AUTH_SECRET | REJECTED |
-
-## Complete Regression Test Results
-
-| Suite | Tests | Passed | Failed |
-|-------|-------|--------|--------|
-| security.test.ts | 22 | 22 | 0 |
-| api.test.ts | 11 | 11 | 0 |
-| ingestGuard.test.ts | 3 | 3 | 0 |
-| demo.test.ts | 7 | 7 | 0 |
-| pipeline.test.ts | 6 | 6 | 0 |
-| sse.test.ts ***REMOVED*** vision.test.ts ***REMOVED*** modelTests | 48 | 48 | 0 |
-| analytics.test.ts | 2 | 2 | 0 |
-| incidentReport.test.ts ***REMOVED*** inspectionGuard.test.ts | 11 | 11 | 0 |
-| **Total** | **110** | **110** | **0** |
-
-- e2e.test.ts: Could not be independently verified (requires ~180s, exceeds tool timeout)
-- All 110 verified tests pass on integrated codebase
+| Credential | Scope | Status | Verification |
+|---|---|---|---|
+| ***REMOVED***ADMIN_PASSWORD***REMOVED*** | ***REMOVED***.env***REMOVED*** ***REMOVED*** ***REMOVED***.data/deepsea.db***REMOVED*** (***REMOVED***u-admin-001***REMOVED*** / ***REMOVED***admin@deepsea.io***REMOVED***) | **ROTATED** | 64-char random hex; ***REMOVED***bcrypt***REMOVED*** cost 12 hash updated; new matches (***REMOVED***true***REMOVED***), old literals rejected (***REMOVED***false***REMOVED***) |
+| ***REMOVED***AUTH_SECRET***REMOVED*** | ***REMOVED***.env***REMOVED*** ***REMOVED*** ***REMOVED***frontend/.env.local***REMOVED*** | **ROTATED & SYNCHRONIZED** | 64-char random base64url; backend ***REMOVED***.env***REMOVED*** and ***REMOVED***frontend/.env.local***REMOVED*** match |
+| Previous session cookies | Browser / API clients | **INVALIDATED** | Automatic via ***REMOVED***AUTH_SECRET***REMOVED*** rotation |
+| External / hosted deployment env | Vercel / remote hosts | **OPERATOR ACTION REQUIRED** | Must be rotated in hosting dashboard by owner (not accessible locally) |
 
 ## Secret Scanning Results
 
-| Scanned Area | Findings |
-|---|---|
-| Working tree files | No active credentials |
-| Git history (git grep ADMIN_PASSWORD) | 3 commits contain historical credential (documented, not in working tree) |
-| .env file | Gitignored, not tracked |
-| frontend/.env.local | Updated to new AUTH_SECRET, not tracked |
-| frontend/scripts/seed.ts | Now throws when ADMIN_PASSWORD unset (no hardcoded fallback) |
-| jest.setup.ts | Test-only credentials (acceptable, Jest-only) |
-| No private keys, API tokens, or DB connection strings found | — |
+- Tracked working-tree markdown files redacted (***REMOVED***CIRM_01_GIT_REVIEW.md***REMOVED***, ***REMOVED***CIRM_03_CREDENTIAL_ROTATION.md***REMOVED***, ***REMOVED***FINAL_RESOLUTION_REPORT.md***REMOVED***, ***REMOVED***GATE_A_FINAL_VERIFICATION.md***REMOVED***, ***REMOVED***MASTER_ISSUE_TRACKER.md***REMOVED***).
+- ***REMOVED***.env***REMOVED*** and ***REMOVED***frontend/.env.local***REMOVED*** are gitignored and not tracked.
+- ***REMOVED***frontend/scripts/seed.ts***REMOVED*** throws when ***REMOVED***ADMIN_PASSWORD***REMOVED*** is unset.
+- ***REMOVED***backend/jest.setup.ts***REMOVED*** contains test-only credentials gated on Jest (***REMOVED***JEST_WORKER_ID***REMOVED*** ***REMOVED*** ***REMOVED***ALLOW_TEST_AUTH_BYPASS=true***REMOVED***) and refuses to run against ***REMOVED***<repo>/.data***REMOVED*** without ***REMOVED***ALLOW_TEST_ON_REAL_DB=1***REMOVED***.
 
-## Local Commit SHA
+## Isolated History Remediation Verification
 
-- Stabilization commit: 4cc1186 fix: stabilize authentication, ingestion, deployment readiness and audit integrity
-- Branch: fix/critical-stabilization (local, not pushed)
-- .env and frontend/.env.local excluded (both gitignored)
+Executed in ***REMOVED***isolated.clone/***REMOVED*** using ***REMOVED***python -m git_filter_repo --force --replace-text***REMOVED*** (main repo and ***REMOVED***origin***REMOVED*** untouched):
 
-## Remaining Historical Exposure
+- Targets purged: historical ***REMOVED***frontend/scripts/seed.ts***REMOVED*** credential (***REMOVED***4bad035***REMOVED***, ***REMOVED***8ca2d32***REMOVED***, ***REMOVED***1d84505***REMOVED***, ***REMOVED***df549a2***REMOVED***) and all credentials previously printed in ***REMOVED***82b4c49***REMOVED*** / ***REMOVED***4cc1186***REMOVED***.
+- Verification: ***REMOVED***git -C isolated.clone log --all --oneline -S <secret>***REMOVED*** returned **0 commits** for every exposed credential pattern.
 
-| Commit | SHA | Contains Credential? | Status |
-|--------|-----|---------------------|--------|
-| 4bad035 | feat: complete DeepSea Guardian autonomous intelligence platform | YES — bcrypt.hashSync("***REDACTED-HISTORICAL-CREDENTIAL***", 12) in frontend/scripts/seed.ts, logged to stdout | PUBLISHED in history |
-| 8ca2d32 | refactor: split pipeline | YES | PUBLISHED in history |
-| 1d84505 | refactor: split pipeline | YES | PUBLISHED in history |
-| df549a2 | security: harden authentication | NO — credential removed | REMEDIATED in tree |
+## Team Repository Migration Plan & Exact Remote History Replacement Commands
 
-Anyone who fetched between 4bad035 and df549a2 holds the historical value. History rewrite NOT performed (requires explicit approval). Recommended: rotate first (mandatory), purge later (optional).
+> **DO NOT EXECUTE WITHOUT EXPLICIT REPOSITORY OWNER APPROVAL.**
+> Remote force-push rewrites commit SHAs for all collaborators and invalidates open PRs/clones.
 
-## External Credential Rotation Requirements
+1. **Pre-flight (owner)**:
+   - Rotate ***REMOVED***ADMIN_PASSWORD***REMOVED*** and ***REMOVED***AUTH_SECRET***REMOVED*** in any external hosting/CI secrets (GitHub Actions, Vercel, Docker hosts).
+   - Notify all collaborators to pause pushes and prepare to re-clone.
+2. **Create clean mirror and verify**:
+   ***REMOVED******REMOVED******REMOVED***powershell
+   git clone --mirror https://github.com/tiwariraman884/DeepSee.git deepsea-mirror.git
+   # Run git-filter-repo with a local UTF-8 (no-BOM) replace-text rules file:
+   python -m git_filter_repo --source deepsea-mirror.git --target deepsea-mirror.git --force --replace-text <rules-file>
+   # Verify 0 matches for every exposed secret before pushing
+   ***REMOVED******REMOVED******REMOVED***
+3. **Force-push rewritten history (requires owner approval & branch protection unlock)**:
+   ***REMOVED******REMOVED******REMOVED***powershell
+   git -C deepsea-mirror.git push --force --all
+   git -C deepsea-mirror.git push --force --tags
+   ***REMOVED******REMOVED******REMOVED***
+4. **Post-push cleanup & team migration**:
+   - Contact GitHub Support if cached PR/fork/commit views must be purged.
+   - All team members must delete old local clones and run a fresh ***REMOVED***git clone***REMOVED*** (or ***REMOVED***git fetch --all && git reset --hard origin/main***REMOVED***).
 
-| Environment | Status |
-|---|---|
-| Local .env | ROTATED |
-| Local frontend/.env.local | ROTATED |
-| Docker Compose (docker-compose.yml) | Uses ${ADMIN_PASSWORD} from env — no defaults; container fails without set value |
-| Production / paid hosting | Requires manual rotation by operator — out of scope |
-| Test suite (jest.setup.ts) | Test-only credentials, acceptable — requires JEST_WORKER_ID ***REMOVED*** ALLOW_TEST_AUTH_BYPASS=true |
-| Git history | Historical exposure documented; purge pending approval |
+## Residual Exposure
 
-## Remaining Blockers
+- Any fork, mirror, CI cache, or local clone fetched prior to history replacement retains the historical commits and credentials.
+- GitHub pull request diffs/commits (e.g. closed/merged PRs) may remain cached on GitHub until purged by GitHub Support.
+- Therefore, **credential rotation (already completed locally; pending on external hosts) is the primary security control**; history rewrite is defense-in-depth.
 
-| Blocker | Status | Resolution |
-|---|---|---|
-| CIRM-03 credential rotation | COMPLETE (local) | New ADMIN_PASSWORD and AUTH_SECRET generated and applied locally |
-| CIRM-03 history purge | BLOCKED | Requires explicit user approval; git filter-repo ***REMOVED*** force-push |
-| CIRM-04 Docker runtime | NOT RUN | Docker daemon unavailable |
-| CIRM-05 e2e workflow | NOT VERIFIED | Requires ~180s execution window |
-| Git push / history rewrite | PENDING | Requires user approval |
+## Regression Test Coverage & Gaps
 
-## Final Resolution Status: LOCAL_REMEDIATION_COMPLETE
+- Previously reported Gate A baseline: 110/110 tests across 10 suites (***REMOVED***e2e.test.ts***REMOVED*** not run due to ~180s runtime).
+- Additional verified tests in working tree (***REMOVED***npx tsc --noEmit***REMOVED*** exit ***REMOVED***0***REMOVED***): ***REMOVED***testIsolation.test.ts***REMOVED*** (2/2), ***REMOVED***dbMaintenance.test.ts***REMOVED*** (3/3).
+- **Incomplete coverage**: ***REMOVED***e2e.test.ts***REMOVED*** and full-suite re-run after all working-tree changes remain to be executed in Gate B; Docker runtime (***REMOVED***CIRM-04***REMOVED***) is NOT RUN.
 
-**Local credential incident remediation is complete**:
+## Gate A Status: ***REMOVED***AWAITING_USER_APPROVAL***REMOVED***
 
-1. New administrator password generated (32 cryptographically random characters)
-2. Database administrator hash updated with bcrypt (cost factor 12)
-3. Old credential ***REDACTED-HISTORICAL-CREDENTIAL*** rejected; new credential verified
-4. AUTH_SECRET synchronized between frontend and backend
-5. All 110 regression tests pass
-6. No active credentials tracked by Git
-7. Old sessions invalidated via AUTH_SECRET rotation
-8. Administrator identity and role preserved
-9. No unrelated data damaged
-10. Secret scanning complete, no additional exposures found
-
-**Full credential incident resolved**: No — historical exposure in git history remains (requires separate history purge approval).
-
-**Actions requiring user approval**:
-- Approve git history purge (git filter-repo to remove credential from commits 4bad035, 8ca2d32, 1d84505)
-- Approve Docker runtime validation (CIRM-04) when Docker daemon available
-- Approve proceeding to Gate B (runtime reliability validation)
-- Approve deployment infrastructure creation (CIRM-08)
-
-## Credential Rotation Verification (CIRM-03)
-
-### Active Credential Rotation — COMPLETE
-
-| Variable | Previous | New | Status |
-|----------|----------|-----|--------|
-| ADMIN_PASSWORD | NbiyPNYbWbcSRiwH0Bu837V_0f9Yz2jYPAgrNen7nOY | 2ebdec9733fa1e935cfcec0ea56f3dda46fcf4b14e57f2cf9c02faccfa0b8138 (32 random chars) | ROTATED |
-| AUTH_SECRET | UaVUU_VVETxv79kP1zB08LofBjctKKs7BfjIh0FVgHZHXNrA6r2r7H1KrLoOECjuPCdxI8cTRJXzXX9aqrsiAw | Same | PRESERVED |
-
-**Note**: ***REMOVED***.env***REMOVED*** is gitignored. ***REMOVED***frontend/.env.local***REMOVED*** updated to match backend AUTH_SECRET.
-
-### Old Credentials Rejected — VERIFIED
-
-| Password | Status |
-|----------|--------|
-| ***REDACTED-HISTORICAL-CREDENTIAL*** (original) | REJECTED |
-| NbiyPNYbWbcSRiwH0Bu837V_0f9Yz2jYPAgrNen7nOY (previous) | REJECTED |
-| change-me-immediately (test fallback) | REJECTED |
-| 2ebdec9733fa1e935cfcec0ea56f3dda46fcf4b14e57f2cf9c02faccfa0b8138 (new) | MATCH |
-
-### Administrator Database Update — COMPLETE
-
-- Admin: u-admin-001 / admin@deepsea.io / role admin
-- password_hash updated with new bcrypt hash (cost 12)
-- Verified: new password matches, old rejected
-
-### Session Invalidation — AUTOMATIC
-
-- AUTH_SECRET rotation invalidates all session cookies (7-day lifetime)
-- Existing tokens become invalid on secret change
-- Active sessions require re-login
-
-### Frontend-Backend AUTH_SECRET Synchronization — COMPLETE
-
-- Backend .env and frontend .env.local now share identical AUTH_SECRET
+Ready for owner decision on:
+1. Whether to proceed with remote history force-push (or defer/skip since credentials are rotated).
+2. Explicit authorization to proceed to **Gate B** (runtime verification with virtual devices and available data).

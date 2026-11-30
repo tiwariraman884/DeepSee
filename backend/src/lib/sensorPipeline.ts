@@ -147,6 +147,40 @@ export function kickOutboxWorker(): void {
   });
 }
 
+// ─── Retention sweep ──────────────────────────────────────────────────────────
+// Prunes sensor_readings older than READINGS_RETENTION_DAYS (default 90).
+// Runs once 60 s after startup (so boot noise settles) and then every 24 h.
+// unref'd so it never prevents a clean Jest exit.
+let retentionTimer: NodeJS.Timeout | null = null;
+
+async function pruneOldReadings(): Promise<void> {
+  const days = Math.max(1, Number(process.env.READINGS_RETENTION_DAYS ?? 90) || 90);
+  try {
+    const result = await dbQuery<{ pruned: number }>(
+      isPostgresEnabled()
+        ? ***REMOVED***WITH deleted AS (DELETE FROM sensor_readings WHERE recorded_at < NOW() - INTERVAL '1 day' * $1 RETURNING id) SELECT COUNT(*)::int AS pruned FROM deleted***REMOVED***
+        : ***REMOVED***SELECT changes() AS pruned FROM (SELECT 1) WHERE (DELETE FROM sensor_readings WHERE recorded_at < datetime('now', '-' || $1 || ' days'))***REMOVED***,
+      [days]
+    ).catch(() => []);
+    const pruned = (result[0] as any)?.pruned ?? 0;
+    if (pruned > 0) {
+      console.log(***REMOVED***[Retention] Pruned ${pruned} sensor_readings older than ${days} days***REMOVED***);
+    }
+  } catch (err) {
+    console.warn("[Retention] Prune failed:", err instanceof Error ? err.message : String(err));
+  }
+}
+
+function startRetentionSweep(): void {
+  const MS_24H = 24 * 60 * 60 * 1000;
+  const initial = setTimeout(() => {
+    void pruneOldReadings();
+    retentionTimer = setInterval(() => { void pruneOldReadings(); }, MS_24H);
+    retentionTimer.unref?.();
+  }, 60_000);
+  initial.unref?.();
+}
+
 /**
  * Replay any accepted ingestion_records still in 'queued' state (SQLite fallback)
  * or drain pending outbox events (PostgreSQL).
@@ -210,6 +244,7 @@ export function initSensorPipeline(): void {
   }
 
   console.log("[Pipeline] Sensor pipeline active — Consumer → Dispatcher → Inspector");
+  startRetentionSweep();
 }
 
 export function getDroneDispatcher(): DroneDispatcher | null {
@@ -225,6 +260,10 @@ export function shutdownSensorPipelineForTests(): void {
   if (outboxTimer) {
     clearInterval(outboxTimer);
     outboxTimer = null;
+  }
+  if (retentionTimer) {
+    clearInterval(retentionTimer);
+    retentionTimer = null;
   }
   sensorConsumer?.stop();
   droneDispatcher?.stop();

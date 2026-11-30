@@ -44,6 +44,10 @@ router.get("/overview", requireAuth, async (req, res) => {
       sensorsOnline: Number(sensorsCount?.count ?? 0),
       alerts: Number(alertsCount?.count ?? 0),
       dronesActive: Number(dronesActive?.count ?? 0),
+      // Provenance note: these counts are live SQL aggregates over rows that
+      // were inserted by the seed script (demo data). The queries are real;
+      // the underlying measurements are not from the ocean.
+      dataProvenance: "demo_seed",
     });
   } catch (err: any) {
     return internalServerError(res, err);

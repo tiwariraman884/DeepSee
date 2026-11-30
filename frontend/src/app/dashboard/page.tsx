@@ -290,6 +290,13 @@ export default function DashboardPage() {
 
         {/* KPI ROW — real data from /api/dashboard/overview */}
         <Suspense fallback={<KpiSkeleton />}>
+          {liveKpis.dataProvenance === "demo_seed" && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              These counts reflect seeded demo data, not real ocean measurements. Run{" "}
+              <code className="font-mono">npm run seed</code> then connect a live sensor to replace them.
+            </div>
+          )}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
             <StatCard index={0} title="Ocean Health" value={liveKpis.oceanHealth} icon={GaugeIcon} color="success" goodWhenUp trend={{ direction: projection.changePct >= 0 ? "up" : "down", percent: Math.abs(projection.changePct) }} status={projection.changePct >= 0 ? "Improving" : "Declining"} />
             <StatCard index={1} title="Active Drones" value={liveKpis.activeDrones} icon={Radio} color="default" goodWhenUp status="Mission Ready" />

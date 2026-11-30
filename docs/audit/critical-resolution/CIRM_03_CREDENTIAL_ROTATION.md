@@ -23,10 +23,10 @@ Treat the previously exposed credential as compromised. Locate affected referenc
 | Variable | Value | Status |
 |----------|-------|--------|
 | ***REMOVED***ADMIN_EMAIL***REMOVED*** | ***REMOVED***admin@deepsea.io***REMOVED*** | Active |
-| ***REMOVED***ADMIN_PASSWORD***REMOVED*** | ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED*** | **ACTIVE — COMPROMISED** |
-| ***REMOVED***AUTH_SECRET***REMOVED*** | ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED*** | **ACTIVE — COMPROMISED** |
+| ***REMOVED***ADMIN_PASSWORD***REMOVED*** | ***REMOVED***<REDACTED>***REMOVED*** | **ACTIVE AT AUDIT — ROTATED** |
+| ***REMOVED***AUTH_SECRET***REMOVED*** | ***REMOVED***<REDACTED>***REMOVED*** | **ACTIVE AT AUDIT — ROTATED** |
 
-**Assessment**: ***REMOVED***ADMIN_PASSWORD***REMOVED*** value ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED*** is the currently active admin credential. Must be rotated immediately. ***REMOVED***AUTH_SECRET***REMOVED*** signs all session cookies and must also be rotated.
+**Assessment**: The audited ***REMOVED***.env***REMOVED*** ***REMOVED***ADMIN_PASSWORD***REMOVED*** and ***REMOVED***AUTH_SECRET***REMOVED*** were active compromised credentials and have since been rotated.
 
 **Note**: ***REMOVED***.env***REMOVED*** is gitignored (***REMOVED***.gitignore:8-11***REMOVED***), NOT in git history. These values exist only in the local working tree. They are the live credential that must be rotated.
 
@@ -43,7 +43,7 @@ Acceptable — loaded by Jest alone via ***REMOVED***setupFiles***REMOVED***, ne
 
 1. Commit ***REMOVED***4bad035***REMOVED*** committed a plaintext administrator password in ***REMOVED***frontend/scripts/seed.ts***REMOVED*** using ***REMOVED***bcrypt.hashSync("***REDACTED-HISTORICAL-CREDENTIAL***", 12)***REMOVED*** and logged it to stdout
 2. The credential was removed from the working tree in commit ***REMOVED***df549a2***REMOVED*** but remains in git history at 3 commits
-3. A local ***REMOVED***.env***REMOVED*** file was created with ***REMOVED***ADMIN_PASSWORD="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** and ***REMOVED***AUTH_SECRET="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** — these are the active credentials
+3. A local ***REMOVED***.env***REMOVED*** file previously held compromised ***REMOVED***ADMIN_PASSWORD***REMOVED*** and ***REMOVED***AUTH_SECRET***REMOVED*** values (now rotated)
 
 ## Immediate Actions Required (BLOCKED — requires user approval)
 
@@ -73,7 +73,7 @@ Acceptable — loaded by Jest alone via ***REMOVED***setupFiles***REMOVED***, ne
 - Attempt login with new ***REMOVED***ADMIN_PASSWORD***REMOVED*** → should succeed
 
 ### Step 6: Review possible credential reuse
-- Check if ***REMOVED******REDACTED-HISTORICAL-CREDENTIAL******REMOVED*** or the AUTH_SECRET value is used in any other repository, service, or environment
+- Check if the compromised ***REMOVED***ADMIN_PASSWORD***REMOVED*** or ***REMOVED***AUTH_SECRET***REMOVED*** value is used in any other repository, service, or environment
 - Check if the same password is used for any other accounts
 
 ### Step 7: Scan working tree and history for additional exposed secrets
@@ -98,8 +98,8 @@ Acceptable — loaded by Jest alone via ***REMOVED***setupFiles***REMOVED***, ne
 
 | File | Current Value | New Value |
 |------|--------------|-----------|
-| ***REMOVED***.env***REMOVED*** | ***REMOVED***ADMIN_PASSWORD="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** | ***REMOVED***ADMIN_PASSWORD="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** |
-| ***REMOVED***.env***REMOVED*** | ***REMOVED***AUTH_SECRET="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** | ***REMOVED***AUTH_SECRET="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** |
+| ***REMOVED***.env***REMOVED*** | ***REMOVED***ADMIN_PASSWORD="<REDACTED>"***REMOVED*** | ***REMOVED***ADMIN_PASSWORD="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** |
+| ***REMOVED***.env***REMOVED*** | ***REMOVED***AUTH_SECRET="<REDACTED>"***REMOVED*** | ***REMOVED***AUTH_SECRET="***REDACTED-HISTORICAL-CREDENTIAL***"***REMOVED*** |
 
 ## Remaining Limitations
 

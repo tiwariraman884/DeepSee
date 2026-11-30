@@ -2,10 +2,10 @@
  * Sensors API Routes
  * ===================
  *
- *   POST /api/sensors/ingest  → EventBus mein publish karo
- *   POST /api/sensors/predict → RAM-loaded ML model se instant prediction
+ *   POST /api/sensors/ingest  → publish to EventBus
+ *   POST /api/sensors/predict → instant prediction from the in-RAM ML model
  *   GET  /api/sensors/stream  → SSE real-time stream
- *   GET  /api/sensors         → All sensors from DB
+ *   GET  /api/sensors         → all sensors from DB
  */
 import { Router } from "express";
 import crypto from "crypto";
@@ -113,7 +113,21 @@ router.get("/stream", (req, res) => {
 });
 
 // ─── GET /api/sensors/live — Legacy SSE (backwards compatible) ────────────────
-router.get("/live", (req, res) => {
+// Applies the same connection cap as /stream so this endpoint cannot be used to
+// exhaust descriptors. Also requires auth — it was previously unauthenticated.
+const MAX_LEGACY_SSE = 50; // kept lower than /stream since this polls every 5s
+let _legacySseCount = 0;
+
+router.get("/live", requireAuth, (req, res) => {
+  if (_legacySseCount >= MAX_LEGACY_SSE) {
+    return res.status(503).json({
+      error: "Live stream at capacity",
+      code: "SSE_CAPACITY",
+      message: "Too many concurrent legacy live-stream clients. Use /api/sensors/stream instead.",
+    });
+  }
+
+  _legacySseCount***REMOVED******REMOVED***;
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
@@ -138,7 +152,10 @@ router.get("/live", (req, res) => {
 
   void sendSensors();
   const interval = setInterval(() => { void sendSensors(); }, 5000);
-  req.on("close", () => clearInterval(interval));
+  req.on("close", () => {
+    clearInterval(interval);
+    _legacySseCount = Math.max(0, _legacySseCount - 1);
+  });
 });
 
 // ─── GET /api/sensors/readings/:id — Time-series data for a sensor ────────────
@@ -412,7 +429,7 @@ router.post("/predict", requireAuth, validate(sensorPredictSchema), async (req, 
       salinity: data.salinity,
       oxygen: data.oxygen,
       turbidity: data.turbidity,
-      ...(typeof data.domain === "string" ? { domain: data.domain } : {}),
+      source: "manual",
     });
     if (result.status === "not_applicable" || result.applicability === "MODEL_NOT_APPLICABLE") {
       recordNotApplicableOutcome();
@@ -432,39 +449,8 @@ router.post("/predict", requireAuth, validate(sensorPredictSchema), async (req, 
     }
     recordMlInferenceLatency(result.latency_ms);
 
-    // If anomaly detected → fire drone dispatch via EventBus
-    if (result.isAnomaly) {
-      try {
-        const sensor = await dbQueryOne<any>(
-          "SELECT id, name FROM sensors WHERE online = TRUE ORDER BY RANDOM() LIMIT 1"
-        );
-
-        const sensorId = sensor?.id ?? "sensor-manual";
-        const sensorName = sensor?.name ?? "Manual Detection — AI Center";
-
-        const anomalyEvent = {
-          sensorId, sensorName,
-          isAnomaly: true,
-          score: result.score,
-          latency_ms: result.latency_ms,
-          reading: {
-            sensorId, sensorName,
-            temperature: data.temperature, ph: data.ph,
-            salinity: data.salinity, oxygen: data.oxygen,
-            turbidity: data.turbidity,
-            timestamp: new Date().toISOString(),
-          },
-          timestamp: new Date().toISOString(),
-        };
-
-        eventBus.publish(TOPICS.ML_ANOMALY, anomalyEvent);
-        console.log(***REMOVED***[Predict] Anomaly from AI Center → EventBus published, drone dispatch triggered***REMOVED***);
-      } catch (dispatchErr: any) {
-        console.warn("[Predict] Could not trigger drone dispatch:", dispatchErr.message);
-      }
-    }
-
-    return res.json(result);
+    // Manual /predict requests are experimental screening only — never publish ML_ANOMALY or dispatch drones.
+    return res.json({ ...result, operational: false, screeningOnly: true });
   } catch (err) {
     return internalServerError(res, err, "ML prediction failed");
   }
