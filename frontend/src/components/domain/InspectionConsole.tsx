@@ -173,7 +173,7 @@ export function InspectionConsole() {
               <div className="rounded-lg border border-violet-500/40 bg-violet-500/10 p-3">
                 <p className="text-sm font-semibold text-violet-200">{ai.label}</p>
                 <p className="mt-0.5 text-xs text-violet-300/80">
-                  Confidence: {ai.confidence}%
+                  AI species suggestion — unverified · Confidence: {ai.confidence}%
                   {ai.conservation && (
                     <> · Conservation: <span className="font-semibold capitalize">{ai.conservation}</span></>
                   )}

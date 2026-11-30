@@ -259,12 +259,15 @@ def main():
 
     export_cols = ["stationCode", "dateTimeStamp", "temperature", "ph", "salinity", "oxygen",
                    "turbidity", "suspectFlagged"]
+    meta_cols = ["label", "labelProvenance", "datasetRole", "isSynthetic", "sourceBlock"]
 
     # ── development partitions: station-disjoint AND time-blocked ────────────
-    #  dev_train : apaebwq, pdbbywq (existing T06 train block, Oct 1-20) ***REMOVED*** hudtswq (Oct 1-15)
-    #  dev_val   : elksmwq (existing T06 val block, Oct 1-15)        ***REMOVED*** cbvtcwq (Oct 1-15)
-    #  dev_test  : sapdcwq (Oct 16-30, strictly later future block)
+    #  dev_train : apaebwq, pdbbywq (T06 train stations, Oct 1-14) ***REMOVED*** hudtswq (Oct 1-14)
+    #  dev_val   : elksmwq (T06 val station, Oct 15-20)           ***REMOVED*** cbvtcwq (Oct 15-20)
+    #  dev_test  : sapdcwq (Oct 21-30, strictly later future block, unseen stations)
     #  withheld  : grblrwq (never used for development)
+    # Every partition is station-disjoint AND its time window is strictly disjoint
+    # from the others (no calendar day is shared by two development partitions).
     t06 = {name: pd.read_csv(os.path.join(ROOT, meta["file"]))
            for name, meta in json.load(open(T06_MANIFEST, encoding="utf-8"))["splits"].items()}
 
@@ -292,21 +295,25 @@ def main():
         x["provenanceSource"] = "noaa_nerrs_swmp_2025_10"
         return x
 
-    tr_t06 = from_t06(t06["train"], ["apaebwq", "pdbbywq"], "2025-10-01", "2025-10-21")
+    tr_t06 = from_t06(t06["train"], ["apaebwq", "pdbbywq"], "2025-10-01", "2025-10-15")
     tr_t06["provenanceSource"] = "t06_train_split"
-    va_t06 = from_t06(t06["val"], ["elksmwq"], "2025-10-01", "2025-10-16")
+    tr_t06["sourceBlock"] = "FPC016_RC1_T06_TRAIN_BLOCK"
+    va_t06 = from_t06(t06["val"], ["elksmwq"], "2025-10-15", "2025-10-21")
     va_t06["provenanceSource"] = "t06_val_split"
+    va_t06["sourceBlock"] = "FPC016_RC1_T06_VAL_BLOCK"
+    for _code in NEW_CODES:
+        frames[_code]["sourceBlock"] = "FPC016_RC1_NEW_STATIONS"
 
     partitions = {
-        "dev_train": pd.concat([tr_t06, from_new(train_new, "2025-10-01", "2025-10-16")], ignore_index=True),
-        "dev_val": pd.concat([va_t06, from_new(val_new, "2025-10-01", "2025-10-16")], ignore_index=True),
-        "dev_test": from_new(test_new, "2025-10-16", "2025-10-31"),
+        "dev_train": pd.concat([tr_t06, from_new(train_new, "2025-10-01", "2025-10-15")], ignore_index=True),
+        "dev_val": pd.concat([va_t06, from_new(val_new, "2025-10-15", "2025-10-21")], ignore_index=True),
+        "dev_test": from_new(test_new, "2025-10-21", "2025-10-31"),
     }
 
     split_meta = {}
     for name, d in partitions.items():
         p = os.path.join(OUT_DIR, f"fpc016_rc1_{name}.csv")
-        d[export_cols ***REMOVED*** ["label", "labelProvenance", "datasetRole", "isSynthetic"]].to_csv(p, index=False)
+        d[export_cols ***REMOVED*** meta_cols].to_csv(p, index=False)
         split_meta[name] = {
             "file": os.path.relpath(p, ROOT).replace("\\", "/"),
             "rows": int(len(d)),
@@ -320,7 +327,7 @@ def main():
     # ── held-out evaluation station (never in dev) ──
     hold = from_new(frames["grblrwq"], "2025-10-01", "2025-10-31")
     hold_p = os.path.join(OUT_DIR, "fpc016_rc1_eval_holdout_grblrwq.csv")
-    hold[export_cols ***REMOVED*** ["label", "labelProvenance", "datasetRole", "isSynthetic"]].to_csv(hold_p, index=False)
+    hold[export_cols ***REMOVED*** meta_cols].to_csv(hold_p, index=False)
     holdout_meta = {
         "file": os.path.relpath(hold_p, ROOT).replace("\\", "/"),
         "rows": int(len(hold)),
@@ -353,8 +360,9 @@ def main():
     synth["datasetRole"] = "synthetic_labelled_anomaly"
     synth["isSynthetic"] = True
     synth["dateTimeStamp"] = ""
+    synth["sourceBlock"] = "FPC016_RC1_SYNTHETIC"
     synth_p = os.path.join(OUT_DIR, "fpc016_rc1_synthetic_labelled_anomalies.csv")
-    synth[["stationCode", "dateTimeStamp"] ***REMOVED*** FEATURES ***REMOVED*** ["label", "labelProvenance", "datasetRole", "isSynthetic"]] \
+    synth[["stationCode", "dateTimeStamp"] ***REMOVED*** FEATURES ***REMOVED*** meta_cols] \
         .to_csv(synth_p, index=False)
     synth_meta = {
         "file": os.path.relpath(synth_p, ROOT).replace("\\", "/"),
@@ -385,6 +393,22 @@ def main():
         "duplicateRowsWithinPartitions": {k: int(v.duplicated(
             subset=["stationCode", "dateTimeStamp"]).sum()) for k, v in partitions.items()},
     }
+
+    # Strict calendar-window disjointness (not merely no identical rows).
+    windows = {k: (v["ts"].min(), v["ts"].max()) for k, v in partitions.items()}
+
+    def overlaps(a, b):
+        return not (a[1] < b[0] or b[1] < a[0])
+
+    leakage["temporalWindowOverlap"] = {
+        "train_val": bool(overlaps(windows["dev_train"], windows["dev_val"])),
+        "train_test": bool(overlaps(windows["dev_train"], windows["dev_test"])),
+        "val_test": bool(overlaps(windows["dev_val"], windows["dev_test"])),
+        "windows": {k: [w[0].strftime("%Y-%m-%d %H:%M"), w[1].strftime("%Y-%m-%d %H:%M")]
+                    for k, w in windows.items()},
+        "note": "time blocks are assigned by half-open intervals [start, end) so consecutive "
+                "partitions may share a single boundary instant but no overlapping span",
+    }
     leakage["noLeakage"] = (
         leakage["rowOverlap_train_val"] == 0
         and leakage["rowOverlap_train_test"] == 0
@@ -392,6 +416,9 @@ def main():
         and leakage["holdoutRowsInDevPartitions"] == 0
         and leakage["syntheticRowsInObservedPartitions"] == 0
         and all(v == 0 for v in leakage["duplicateRowsWithinPartitions"].values())
+        and not leakage["temporalWindowOverlap"]["train_val"]
+        and not leakage["temporalWindowOverlap"]["train_test"]
+        and not leakage["temporalWindowOverlap"]["val_test"]
     )
 
     # ── per-station feature distributions (accepted observed rows) ──

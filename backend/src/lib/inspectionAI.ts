@@ -104,6 +104,15 @@ export async function analyseFrame(imageB64?: string, frameFile?: string): Promi
 
   if (raw?.status !== "success" || !raw.species) return null;
 
+  // Do not publish uncertain or unsupported-input predictions as species findings.
+  // These states indicate the classifier lacks sufficient confidence to identify
+  // the species. Publishing them as inspection findings would misrepresent
+  // unvalidated AI suggestions as confirmed identifications.
+  if (raw.uncertain === true || raw.uncertaintyState === "UNCERTAIN" ||
+      raw.uncertaintyState === "UNSUPPORTED_INPUT") {
+    return null;
+  }
+
   const map = getLabelMap();
   const keys = Object.keys(map.classToSpecies || {});
   const lower = String(raw.species).trim().toLowerCase();
