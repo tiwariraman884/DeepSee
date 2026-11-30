@@ -34,17 +34,25 @@ export async function createReplaySession(params: {
   datasetId: string;
   datasetImportId?: string | null;
   scenarioId?: string;
+  stationId?: string | null;
   speedMultiplier?: number;
 }): Promise<ReplaySessionRow> {
   const id = ***REMOVED***replay-${Date.now()}-${crypto.randomBytes(3).toString("hex")}***REMOVED***;
   const speed = Math.max(0.1, Math.min(1000, params.speedMultiplier ?? 10));
-  const scenarioId = params.scenarioId ?? "historical_replay";
+  const stationId = params.stationId?.trim() || null;
+  const scenarioId = params.scenarioId ?? (stationId ? ***REMOVED***historical_replay:${stationId}***REMOVED*** : "historical_replay");
 
-  const countRow = await dbQueryOne<{ c: number }>(
-    ***REMOVED***SELECT COUNT(*) AS c FROM sensor_readings
-     WHERE dataset_id = $1 AND acquisition_mode = 'SCIENTIFIC_IMPORT'***REMOVED***,
-    [params.datasetId]
-  );
+  const countRow = stationId
+    ? await dbQueryOne<{ c: number }>(
+        ***REMOVED***SELECT COUNT(*) AS c FROM sensor_readings
+         WHERE dataset_id = $1 AND acquisition_mode = 'SCIENTIFIC_IMPORT' AND sensor_id = $2***REMOVED***,
+        [params.datasetId, stationId]
+      )
+    : await dbQueryOne<{ c: number }>(
+        ***REMOVED***SELECT COUNT(*) AS c FROM sensor_readings
+         WHERE dataset_id = $1 AND acquisition_mode = 'SCIENTIFIC_IMPORT'***REMOVED***,
+        [params.datasetId]
+      );
   const totalRecords = Number(countRow?.c ?? 0);
   const now = new Date().toISOString();
 
@@ -112,17 +120,32 @@ export async function stepReplaySession(
   }
 
   const limit = Math.max(1, Math.min(100, batchSize));
-  const sourceRows = await dbQuery<any>(
-    ***REMOVED***SELECT id, sensor_id, ph, temp, salinity, oxygen, turbidity,
-            source_provider, dataset_id, dataset_version,
-            observed_at, recorded_at, lat, lng, depth_m,
-            unit_system, quality_flags, schema_version, ml_ready, missing_features, reading_id
-     FROM sensor_readings
-     WHERE dataset_id = $1 AND acquisition_mode = 'SCIENTIFIC_IMPORT'
-     ORDER BY observed_at ASC, id ASC
-     LIMIT $2 OFFSET $3***REMOVED***,
-    [session.dataset_id, limit, session.cursor_index]
-  );
+  const stationFilter = session.scenario_id.startsWith("historical_replay:")
+    ? session.scenario_id.slice("historical_replay:".length)
+    : null;
+  const sourceRows = stationFilter
+    ? await dbQuery<any>(
+        ***REMOVED***SELECT id, sensor_id, ph, temp, salinity, oxygen, turbidity,
+                source_provider, dataset_id, dataset_version,
+                observed_at, recorded_at, lat, lng, depth_m,
+                unit_system, quality_flags, schema_version, ml_ready, missing_features, reading_id
+         FROM sensor_readings
+         WHERE dataset_id = $1 AND acquisition_mode = 'SCIENTIFIC_IMPORT' AND sensor_id = $2
+         ORDER BY observed_at ASC, id ASC
+         LIMIT $3 OFFSET $4***REMOVED***,
+        [session.dataset_id, stationFilter, limit, session.cursor_index]
+      )
+    : await dbQuery<any>(
+        ***REMOVED***SELECT id, sensor_id, ph, temp, salinity, oxygen, turbidity,
+                source_provider, dataset_id, dataset_version,
+                observed_at, recorded_at, lat, lng, depth_m,
+                unit_system, quality_flags, schema_version, ml_ready, missing_features, reading_id
+         FROM sensor_readings
+         WHERE dataset_id = $1 AND acquisition_mode = 'SCIENTIFIC_IMPORT'
+         ORDER BY observed_at ASC, id ASC
+         LIMIT $2 OFFSET $3***REMOVED***,
+        [session.dataset_id, limit, session.cursor_index]
+      );
 
   let replayedNow = 0;
   const now = new Date().toISOString();

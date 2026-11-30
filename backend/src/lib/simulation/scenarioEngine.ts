@@ -242,3 +242,143 @@ export function generateScenarioSteps(
   }
   return out;
 }
+
+/**
+ * T05 — Scientifically Informed Deterministic Simulation Mode
+ *
+ * Derived from observed NOAA NERRS SWMP 2025-10 station quantiles (Q25..Q75 & extremes).
+ * Generated outputs are strictly SYNTHETIC (never OBSERVED).
+ */
+export type DataInformedStationId = "noaa_apaebwq" | "noaa_elksmwq" | "noaa_pdbbywq";
+
+export const DATA_INFORMED_STATION_BASELINES: Record<
+  DataInformedStationId,
+  {
+    stationName: string;
+    baselineDatasetId: string;
+    cadenceMinutes: number;
+    tempQ25Q75: [number, number];
+    phQ25Q75: [number, number];
+    salinityQ25Q75: [number, number];
+    oxygenQ25Q75: [number, number];
+    turbidityQ25Q75: [number, number];
+    missingRate: number;
+  }
+> = {
+  noaa_apaebwq: {
+    stationName: "East Bay Bottom (Apalachicola Bay, FL)",
+    baselineDatasetId: "NERRS-SWMP-2025-10",
+    cadenceMinutes: 15,
+    tempQ25Q75: [22.9, 26.8],
+    phQ25Q75: [7.9, 8.1],
+    salinityQ25Q75: [23.3, 28.1],
+    oxygenQ25Q75: [5.6, 7.4],
+    turbidityQ25Q75: [4.0, 9.0],
+    missingRate: 0.0007,
+  },
+  noaa_elksmwq: {
+    stationName: "South Marsh (Elkhorn Slough, CA)",
+    baselineDatasetId: "NERRS-SWMP-2025-10",
+    cadenceMinutes: 15,
+    tempQ25Q75: [16.9, 18.4],
+    phQ25Q75: [8.0, 8.2],
+    salinityQ25Q75: [34.2, 35.1],
+    oxygenQ25Q75: [5.4, 8.3],
+    turbidityQ25Q75: [4.0, 11.0],
+    missingRate: 0.4,
+  },
+  noaa_pdbbywq: {
+    stationName: "Bayview Channel (Padilla Bay, WA)",
+    baselineDatasetId: "NERRS-SWMP-2025-10",
+    cadenceMinutes: 15,
+    tempQ25Q75: [10.4, 12.1],
+    phQ25Q75: [7.7, 7.8],
+    salinityQ25Q75: [30.1, 30.6],
+    oxygenQ25Q75: [7.1, 8.2],
+    turbidityQ25Q75: [1.0, 3.0],
+    missingRate: 0.001,
+  },
+};
+
+export interface DataInformedScenarioStep extends ScenarioStepOutput {
+  sourceOrigin: "SYNTHETIC";
+  stationId: DataInformedStationId;
+  baselineDatasetId: string;
+}
+
+export function generateDataInformedScenarioSteps(
+  scenarioId: ScenarioId,
+  opts: {
+    stationId?: DataInformedStationId;
+    deviceId?: string;
+    seed?: number;
+    steps?: number;
+    baseTimeMs?: number;
+  } = {}
+): DataInformedScenarioStep[] {
+  const stationId: DataInformedStationId = opts.stationId && opts.stationId in DATA_INFORMED_STATION_BASELINES
+    ? opts.stationId
+    : "noaa_pdbbywq";
+  const base = DATA_INFORMED_STATION_BASELINES[stationId];
+  const def = SCENARIO_CATALOG[scenarioId];
+  const seed = opts.seed ?? def.defaultSeed;
+  const steps = Math.max(1, opts.steps ?? def.defaultDurationSteps);
+  const deviceId = opts.deviceId ?? ***REMOVED***sim_${stationId}***REMOVED***;
+  const baseMs = opts.baseTimeMs ?? Date.UTC(2026, 10, 30, 12, 0, 0);
+  const rng = mulberry32(seed);
+  const out: DataInformedScenarioStep[] = [];
+
+  for (let i = 0; i < steps; i***REMOVED******REMOVED***) {
+    const ts = new Date(baseMs ***REMOVED*** i * base.cadenceMinutes * 60_000).toISOString();
+    const readingId = ***REMOVED***di-${stationId}-${scenarioId}-${seed}-${deviceId}-s${i}***REMOVED***;
+    let temperature: number | null = rRange(rng, base.tempQ25Q75[0], base.tempQ25Q75[1]);
+    let ph: number | null = rRange(rng, base.phQ25Q75[0], base.phQ25Q75[1]);
+    let salinity: number | null = rRange(rng, base.salinityQ25Q75[0], base.salinityQ25Q75[1]);
+    let oxygen: number | null = rRange(rng, base.oxygenQ25Q75[0], base.oxygenQ25Q75[1]);
+    let turbidity: number | null = rRange(rng, base.turbidityQ25Q75[0], base.turbidityQ25Q75[1]);
+    let transmit = true;
+    let duplicateOfPrevious: boolean | undefined;
+    let delaySeconds: number | undefined;
+
+    if (scenarioId === "sudden_multivariate_anomaly" && i > 0) {
+      ph = Number(((ph ?? 8.0) - rRange(rng, 1.4, 2.1)).toFixed(2));
+      oxygen = rRange(rng, 0.8, 1.9);
+      turbidity = Number(((turbidity ?? 5) ***REMOVED*** rRange(rng, 25, 80)).toFixed(2));
+    } else if (scenarioId === "gradual_environmental_change") {
+      ph = Number((Math.max(4.5, (ph ?? 8.0) - i * 0.22)).toFixed(2));
+      oxygen = Number((Math.max(0.4, (oxygen ?? 6.5) - i * 0.55)).toFixed(2));
+      turbidity = Number(((turbidity ?? 4.0) ***REMOVED*** i * 4.5).toFixed(2));
+    } else if (scenarioId === "low_dissolved_oxygen") {
+      oxygen = rRange(rng, 0.6, 1.8);
+    } else if (scenarioId === "sensor_disconnection") {
+      transmit = i !== 1 && i !== 2;
+    } else if (scenarioId === "missing_measurements") {
+      salinity = null;
+      if (i % 2 === 1) turbidity = null;
+    } else if (scenarioId === "delayed_telemetry") {
+      delaySeconds = 900;
+    } else if (scenarioId === "duplicate_transmission" && i === 1 && out.length > 0) {
+      out.push({ ...out[0], step: i, duplicateOfPrevious: true });
+      continue;
+    }
+
+    out.push({
+      step: i,
+      scenarioId,
+      readingId,
+      observedAt: delaySeconds ? new Date(Date.parse(ts) - delaySeconds * 1000).toISOString() : ts,
+      transmit,
+      ...(duplicateOfPrevious ? { duplicateOfPrevious } : {}),
+      ...(delaySeconds ? { delaySeconds } : {}),
+      temperature,
+      ph,
+      salinity,
+      oxygen,
+      turbidity,
+      sourceOrigin: "SYNTHETIC",
+      stationId,
+      baselineDatasetId: base.baselineDatasetId,
+    });
+  }
+  return out;
+}

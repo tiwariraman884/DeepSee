@@ -9,8 +9,12 @@ import { Badge } from "@/components/ui/Badge";
 export default function ScientificDataPage() {
   const [adapters, setAdapters] = useState<any[]>([]);
   const [imports, setImports] = useState<any[]>([]);
+  const [stationSummary, setStationSummary] = useState<any[]>([]);
   const [scenarios, setScenarios] = useState<any[]>([]);
   const [replays, setReplays] = useState<any[]>([]);
+  const [selectedDatasetId, setSelectedDatasetId] = useState("NERRS-SWMP-2025-10");
+  const [selectedStationId, setSelectedStationId] = useState("noaa_apaebwq");
+  const [simMode, setSimMode] = useState<"deterministic" | "data_informed">("data_informed");
   const [preview, setPreview] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -20,14 +24,16 @@ export default function ScientificDataPage() {
     setLoading(true);
     setError(null);
     try {
-      const [aRes, iRes, sRes, rRes] = await Promise.all([
+      const [aRes, iRes, sumRes, sRes, rRes] = await Promise.all([
         fetch("/api/datasets/adapters").then((r) => (r.ok ? r.json() : { adapters: [] })),
         fetch("/api/datasets/imports").then((r) => (r.ok ? r.json() : { imports: [] })),
+        fetch("/api/datasets/summary").then((r) => (r.ok ? r.json() : { stations: [] })),
         fetch("/api/datasets/scenarios").then((r) => (r.ok ? r.json() : { scenarios: [] })),
         fetch("/api/datasets/replay").then((r) => (r.ok ? r.json() : { sessions: [] })),
       ]);
       setAdapters(aRes.adapters ?? []);
       setImports(iRes.imports ?? []);
+      setStationSummary(sumRes.stations ?? []);
       setScenarios(sRes.scenarios ?? []);
       setReplays(rRes.sessions ?? rRes.replays ?? []);
     } catch (e: any) {
@@ -50,7 +56,14 @@ export default function ScientificDataPage() {
   }
 
   async function previewScenario(id: string) {
-    const res = await fetch(***REMOVED***/api/datasets/scenarios/${encodeURIComponent(id)}/preview***REMOVED***, { method: "POST" });
+    const res = await fetch(***REMOVED***/api/datasets/scenarios/${encodeURIComponent(id)}/preview***REMOVED***, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: simMode,
+        stationId: simMode === "data_informed" ? selectedStationId : undefined,
+      }),
+    });
     const data = await res.json().catch(() => ({}));
     if (res.ok) setPreview(data);
     else setNotice(data.error || ***REMOVED***Preview failed (${res.status})***REMOVED***);
@@ -60,7 +73,11 @@ export default function ScientificDataPage() {
     const res = await fetch("/api/datasets/replay", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ datasetId: "argo_sample_2025_01_01", speedMultiplier: 1 }),
+      body: JSON.stringify({
+        datasetId: selectedDatasetId,
+        stationId: selectedDatasetId === "NERRS-SWMP-2025-10" ? selectedStationId : undefined,
+        speedMultiplier: 1,
+      }),
     });
     const data = await res.json().catch(() => ({}));
     setNotice(res.ok ? ***REMOVED***Replay session created: ${data.session?.id ?? data.id ?? "ok"}***REMOVED*** : data.error || ***REMOVED***Create replay failed (${res.status})***REMOVED***);
@@ -79,7 +96,7 @@ export default function ScientificDataPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-ocean-200/75">
-            Observed scientific datasets (Argo), deterministic simulation scenarios, and historical replay controls.
+            Observed scientific datasets (NOAA NERRS SWMP &amp; Argo), data-informed deterministic simulation, and historical replay controls.
           </p>
           <button
             onClick={() => void loadAll()}
@@ -105,7 +122,7 @@ export default function ScientificDataPage() {
           <div>
             <p className="font-semibold">Scientific Provenance &amp; ML Eligibility Notice</p>
             <p className="mt-1 text-amber-100/80">
-              Observed Argo sample profiles contain pressure and temperature only; salinity, dissolved oxygen, pH, and turbidity are absent (***REMOVED***null***REMOVED***) and marked ineligible for the 5-feature Isolation Forest model. Historical replay preserves original observation timestamps and is never physical real-time telemetry.
+              Observed NOAA NERRS SWMP stations (***REMOVED***apaebwq***REMOVED***, ***REMOVED***elksmwq***REMOVED***, ***REMOVED***pdbbywq***REMOVED***) provide 5-feature measurements (***REMOVED***Temp***REMOVED***, ***REMOVED***Sal***REMOVED***, ***REMOVED***DO_mgl***REMOVED***, ***REMOVED***pH***REMOVED***, ***REMOVED***Turb***REMOVED***) with preserved QAQC flags and explicit ML eligibility, whereas Core Argo samples lack ***REMOVED***pH***REMOVED*** and ***REMOVED***turbidity***REMOVED*** (***REMOVED***mlReady=false***REMOVED***). Historical replay preserves original observation timestamps (***REMOVED***OBSERVED***REMOVED***) and is separated from ***REMOVED***SYNTHETIC***REMOVED*** simulation outputs.
             </p>
           </div>
         </div>
@@ -133,9 +150,9 @@ export default function ScientificDataPage() {
                       <span className="font-semibold text-white flex items-center gap-1.5">
                         <Database className="h-3.5 w-3.5 text-sky-400" /> {a.name ?? a.id}
                       </span>
-                      <Badge label={a.license ?? "Public"} variant="info" />
+                      <Badge label={a.sourceOrigin ?? a.license ?? "Public"} variant={a.sourceOrigin === "OBSERVED" ? "success" : "info"} />
                     </div>
-                    <p className="mt-1 text-ocean-200/70">Provider: {a.provider ?? "Argo GDAC"} · Source: {a.sourceType ?? "observed_scientific"}</p>
+                    <p className="mt-1 text-ocean-200/70">ID: {a.id} · Trust: {a.trustLevel ?? "SCIENTIFIC_PUBLIC"}</p>
                   </div>
                 ))}
                 <div className="pt-2 border-t border-ocean-500/10">
@@ -143,14 +160,33 @@ export default function ScientificDataPage() {
                   {imports.length === 0 ? (
                     <p className="text-ocean-200/60">No dataset imports recorded yet.</p>
                   ) : (
-                    <ul className="space-y-1.5">
-                      {imports.slice(0, 5).map((imp: any) => (
-                        <li key={imp.id} className="flex items-center justify-between text-ocean-200/80">
-                          <span>{imp.dataset_name ?? imp.datasetId ?? imp.id}</span>
-                          <span>{imp.row_count ?? imp.rowCount ?? 0} rows · {imp.status ?? "imported"}</span>
+                    <ul className="space-y-2">
+                      {imports.slice(0, 6).map((imp: any) => (
+                        <li key={imp.id} className="rounded border border-ocean-500/10 bg-abyss-950/50 p-2 text-ocean-200/80">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-white">{imp.dataset_id ?? imp.datasetId ?? imp.id}</span>
+                            <Badge label="OBSERVED" variant="success" />
+                          </div>
+                          <p className="mt-0.5 text-[11px]">
+                            Imported: {imp.imported_count ?? imp.row_count ?? 0} / {imp.record_count ?? 0} · ML-eligible: {imp.ml_ready_count ?? 0} · Rejected: {imp.rejected_count ?? 0}
+                          </p>
+                          {imp.attribution && <p className="mt-0.5 text-[10px] text-ocean-200/60">{imp.attribution}</p>}
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {stationSummary.length > 0 && (
+                    <div className="mt-3 pt-2 border-t border-ocean-500/10">
+                      <p className="font-semibold text-ocean-100 mb-1.5">Imported Observed Stations ({stationSummary.length})</p>
+                      <ul className="space-y-1">
+                        {stationSummary.map((st: any) => (
+                          <li key={***REMOVED***${st.dataset_id}-${st.sensor_id}***REMOVED***} className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ocean-200/80">
+                            <span>{st.sensor_id} ({st.dataset_id})</span>
+                            <span>{st.total_count} rows · {st.ml_ready_count} ML-ready · {String(st.min_observed_at ?? "").slice(0, 10)}..{String(st.max_observed_at ?? "").slice(0, 10)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                 </div>
               </div>
@@ -161,12 +197,33 @@ export default function ScientificDataPage() {
             <CardHeader
               title="Historical Replay Engine"
               action={
-                <button
-                  onClick={() => void createReplay()}
-                  className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/30"
-                >
-                  New Replay Session (Admin)
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Replay dataset"
+                    value={selectedDatasetId}
+                    onChange={(e) => setSelectedDatasetId(e.target.value)}
+                    className="rounded-lg border border-ocean-500/20 bg-abyss-900 px-2 py-1 text-xs text-ocean-100"
+                  >
+                    <option value="NERRS-SWMP-2025-10">NOAA NERRS SWMP (2025-10)</option>
+                    <option value="ArgoFloats">Argo GDAC (ArgoFloats)</option>
+                  </select>
+                  <select
+                    aria-label="Station selection"
+                    value={selectedStationId}
+                    onChange={(e) => setSelectedStationId(e.target.value)}
+                    className="rounded-lg border border-ocean-500/20 bg-abyss-900 px-2 py-1 text-xs text-ocean-100"
+                  >
+                    <option value="noaa_apaebwq">apaebwq (Apalachicola, FL)</option>
+                    <option value="noaa_elksmwq">elksmwq (Elkhorn Slough, CA)</option>
+                    <option value="noaa_pdbbywq">pdbbywq (Padilla Bay, WA)</option>
+                  </select>
+                  <button
+                    onClick={() => void createReplay()}
+                    className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    New Replay Session (Admin)
+                  </button>
+                </div>
               }
             />
             {replays.length === 0 ? (
@@ -180,7 +237,7 @@ export default function ScientificDataPage() {
                       <Badge label={r.status ?? "idle"} variant="info" />
                     </div>
                     <p className="mt-1 text-ocean-200/70">
-                      Cursor: {r.cursor_index ?? r.cursorIndex ?? 0} / {r.total_rows ?? r.totalRows ?? "?"} · Historical Replay
+                      Cursor: {r.cursor_index ?? r.cursorIndex ?? 0} / {r.total_records ?? r.total_rows ?? "?"} · Replayed: {r.replayed_records ?? 0} · Historical Replay (OBSERVED)
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <button onClick={() => void replayAction(r.id, "start")} className="inline-flex items-center gap-1 rounded bg-ocean-500/20 px-2 py-1 text-[11px] text-ocean-100"><Play className="h-3 w-3" /> Start</button>
@@ -196,7 +253,20 @@ export default function ScientificDataPage() {
         </div>
 
         <Card>
-          <CardHeader title="Deterministic Simulation Lab (8 Scenarios · Synthetic Data)" />
+          <CardHeader
+            title="Deterministic Simulation Lab (8 Scenarios · Synthetic Data)"
+            action={
+              <select
+                aria-label="Simulation mode"
+                value={simMode}
+                onChange={(e) => setSimMode(e.target.value as "deterministic" | "data_informed")}
+                className="rounded-lg border border-ocean-500/20 bg-abyss-900 px-2 py-1 text-xs text-ocean-100"
+              >
+                <option value="data_informed">Scientifically Informed (NOAA Baselines)</option>
+                <option value="deterministic">Classic Synthetic Baseline</option>
+              </select>
+            }
+          />
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
             {scenarios.map((s: any) => (
               <div key={s.id} className="rounded-lg border border-ocean-500/15 bg-abyss-900/50 p-3 flex flex-col justify-between gap-2">

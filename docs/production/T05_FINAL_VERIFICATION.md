@@ -1,0 +1,17 @@
+# T05 Final Verification — Scientific Data Engineering & Simulation
+
+- **Branch:** ***REMOVED***fix/critical-stabilization***REMOVED***
+- **T05 Status:** *****REMOVED***T05_COMPLETE***REMOVED*****
+- **Public Deployment Status:** *****REMOVED***PUBLIC_DEPLOYMENT_BLOCKED***REMOVED*****
+
+## Acceptance Matrix (***REMOVED***DATA-01***REMOVED*** – ***REMOVED***DATA-08***REMOVED***)
+| Criterion | Status | Evidence |
+|---|---|---|
+| **DATA-01** | **PASS** | NOAA NERRS SWMP (***REMOVED***doi:10.25921/vw8a-8031***REMOVED***, CDMO DGES), Core/BGC-Argo (***REMOVED***erddap.ifremer.fr***REMOVED***), and INCOIS (***REMOVED***incois.gov.in***REMOVED***) verified (***REMOVED***SCIENTIFIC_DATA_SOURCE_REGISTRY.md***REMOVED***, ***REMOVED***INCOIS_FEASIBILITY_REPORT.md***REMOVED***). |
+| **DATA-02** | **PASS** | Acquired ***REMOVED***8,640***REMOVED*** NOAA NERRS rows (***REMOVED***apaebwq***REMOVED***, ***REMOVED***elksmwq***REMOVED***, ***REMOVED***pdbbywq***REMOVED***, 30 days) ***REMOVED*** ***REMOVED***120***REMOVED*** BGC-Argo rows; profiled in ***REMOVED***dataset_profile_summary.json***REMOVED*** (***REMOVED***7,483***REMOVED*** 5-feature ML-eligible NOAA rows). |
+| **DATA-03** | **PASS** | ***REMOVED***NoaaNerrsAdapter***REMOVED*** normalizes UTC timestamps (retaining ***REMOVED***originalTimestamp***REMOVED***), enforces NERRS QAQC (***REMOVED***0,1,4,5***REMOVED*** vs ***REMOVED***-1..-5***REMOVED*** -> ***REMOVED***null***REMOVED***), preserves ***REMOVED***FNU/NTU***REMOVED*** & ***REMOVED***PSU***REMOVED*** notes, and marks incomplete rows ***REMOVED***mlReady=false***REMOVED***. |
+| **DATA-04** | **PASS** | Isolated PostgreSQL 16 import of all 3 NOAA CSVs (***REMOVED***8,637***REMOVED*** imported, ***REMOVED***3***REMOVED*** all-null rejected, ***REMOVED***7,483***REMOVED*** ML-ready) ***REMOVED*** re-import (***REMOVED***0***REMOVED*** duplicates). |
+| **DATA-05** | **PASS** | ***REMOVED***replayEngine.ts***REMOVED*** station-filtered replay (***REMOVED***replay-1796034745308-374963***REMOVED***, ***REMOVED***total=2879***REMOVED***) verified ***REMOVED***start***REMOVED***/***REMOVED***step***REMOVED***/***REMOVED***pause***REMOVED***/***REMOVED***resume***REMOVED***/***REMOVED***stop***REMOVED*** with ***REMOVED***observed_at***REMOVED*** != ***REMOVED***replayed_at***REMOVED***. |
+| **DATA-06** | **PASS** | ***REMOVED***scenarioEngine.ts***REMOVED*** ***REMOVED***generateDataInformedScenarioSteps***REMOVED*** uses NOAA Q25–Q75 baselines across all 8 scenarios, labelled ***REMOVED***sourceOrigin: "SYNTHETIC"***REMOVED***. |
+| **DATA-07** | **PASS** | Unchanged ***REMOVED***IsolationForest***REMOVED*** evaluated on ***REMOVED***7,483***REMOVED*** ML-eligible NOAA rows (***REMOVED***100%***REMOVED*** flagged due to deep-ocean training domain shift; no fabricated labels); T06 station***REMOVED***time-block splits prepared (***REMOVED***t06_manifest.json***REMOVED***). |
+| **DATA-08** | **PASS** | Backend PG16 Jest ***REMOVED***30/30***REMOVED*** suites (***REMOVED***234/234***REMOVED*** tests); ***REMOVED***ml/evaluate_anomaly.py***REMOVED*** (***REMOVED***F1=0.752***REMOVED***); frontend ***REMOVED***tsc***REMOVED***/***REMOVED***lint***REMOVED***/***REMOVED***36/36***REMOVED*** tests/***REMOVED***next build***REMOVED*** (***REMOVED***96***REMOVED*** routes); Playwright ***REMOVED***/scientific-data***REMOVED*** check (***REMOVED***UI_CHECK_EXIT=0***REMOVED***); ***REMOVED***axe-core***REMOVED*** ***REMOVED***17/17***REMOVED*** (***REMOVED***0***REMOVED*** violations). |

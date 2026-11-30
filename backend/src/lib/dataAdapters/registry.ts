@@ -4,6 +4,7 @@
 import crypto from "crypto";
 import { DataAdapter, AdapterDescriptor, NormalizedAdapterRecord } from "./types";
 import { ArgoErddapAdapter } from "./argoAdapter";
+import { NoaaNerrsAdapter } from "./noaaNerrsAdapter";
 import { normalizeProvenance } from "../provenance";
 import { validateAndNormalizeTelemetry } from "../dataQuality/validator";
 
@@ -159,11 +160,13 @@ export const physicalDeviceAdapter = makeStandardAdapter({
 });
 
 export const argoAdapter = new ArgoErddapAdapter();
+export const noaaNerrsAdapter = new NoaaNerrsAdapter();
 
 export const ADAPTER_REGISTRY = {
   demo_fixture: demoAdapter,
   deepsea_sim_v2: syntheticAdapter,
   argo_erddap: argoAdapter,
+  noaa_nerrs_swmp: noaaNerrsAdapter,
   physical_esp32_v2: physicalDeviceAdapter,
 } as const;
 

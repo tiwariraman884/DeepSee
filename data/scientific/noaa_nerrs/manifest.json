@@ -1,0 +1,79 @@
+{
+  "provider": "noaa_nerrs_swmp",
+  "datasetId": "NERRS-SWMP-2025-10",
+  "doi": "https://doi.org/10.25921/vw8a-8031",
+  "sourcePage": "https://www.nerrsdata.org/",
+  "license": "NOAA / US Federal Public Domain Environmental Data (attribution required)",
+  "attribution": "NOAA National Estuarine Research Reserve System (NERRS) System-Wide Monitoring Program (CDMO, https://www.nerrsdata.org, doi:10.25921/vw8a-8031).",
+  "retrievedAt": "2026-11-30T10:12:29Z",
+  "dateRange": {
+    "from": "10/01/2025",
+    "to": "10/30/2025",
+    "note": "Timestamps are station local standard time (GMT offset recorded per station)."
+  },
+  "stations": [
+    {
+      "stationCode": "apaebwq",
+      "stationName": "East Bay Bottom",
+      "reserveName": "Apalachicola Bay NERR, FL",
+      "lat": 29.7858,
+      "lng": -84.8752,
+      "gmtOffsetHours": -5,
+      "swmpStatus": "Primary",
+      "file": "data/scientific/noaa_nerrs/apaebwq_2025_10.csv",
+      "bytes": 176195,
+      "sha256": "89f3a363c7f4e2536ff6d51b69bd9d3e82602cb4661a3178b424dda189919406",
+      "rows": 2880,
+      "sourceUrls": {
+        "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025"
+      }
+    },
+    {
+      "stationCode": "elksmwq",
+      "stationName": "South Marsh",
+      "reserveName": "Elkhorn Slough NERR, CA",
+      "lat": 36.8179,
+      "lng": -121.7394,
+      "gmtOffsetHours": -8,
+      "swmpStatus": "Primary",
+      "file": "data/scientific/noaa_nerrs/elksmwq_2025_10.csv",
+      "bytes": 178127,
+      "sha256": "6802d799149e8846f39969fa1f2adf5eb1e4b37dd69a614908798257cbb9a4fb",
+      "rows": 2880,
+      "sourceUrls": {
+        "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025"
+      }
+    },
+    {
+      "stationCode": "pdbbywq",
+      "stationName": "Bayview Channel",
+      "reserveName": "Padilla Bay NERR, WA",
+      "lat": 48.496139,
+      "lng": -122.502114,
+      "gmtOffsetHours": -8,
+      "swmpStatus": "Primary",
+      "file": "data/scientific/noaa_nerrs/pdbbywq_2025_10.csv",
+      "bytes": 203745,
+      "sha256": "334e8da3e956af846c70c3370e06d7d75d0dcf0af7c3cf649edadd8d29d25b0f",
+      "rows": 2880,
+      "sourceUrls": {
+        "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+        "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+        "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+        "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025"
+      }
+    }
+  ]
+}
