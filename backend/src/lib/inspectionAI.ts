@@ -20,7 +20,8 @@
 import fs from "fs";
 import path from "path";
 import { speciesWorker } from "./speciesWorker";
-import { getDb } from "../db";
+import { dbQueryOne } from "../db/adapter";
+import { normaliseConfidence } from "./confidence";
 
 let _labelMap: any = null;
 function getLabelMap(): any {
@@ -55,12 +56,22 @@ export function pickSampleFrame(): { file: string; base64: string } | null {
 export interface AiDetection {
   kind: "marine_species";
   label: string;
-  confidence: number;
+  /**
+   * CANONICAL UNIT: fraction in [0, 1], or null when the classifier produced no
+   * usable score. Null is deliberate — it means "unknown", which is a different
+   * claim from 0 ("certainly not this"). Render with formatConfidencePct().
+   */
+  confidence: number | null;
   detail: string;
   /** Always true for findings emitted by this simulation module. */
   simulation: boolean;
   conservation?: string;
   frameFile?: string;
+  modelId?: string;
+  modelVersion?: string;
+  actualModel?: string;
+  modelFallback?: boolean;
+  limitation?: string;
 }
 
 /**
@@ -93,6 +104,15 @@ export async function analyseFrame(imageB64?: string, frameFile?: string): Promi
 
   if (raw?.status !== "success" || !raw.species) return null;
 
+  // Do not publish uncertain or unsupported-input predictions as species findings.
+  // These states indicate the classifier lacks sufficient confidence to identify
+  // the species. Publishing them as inspection findings would misrepresent
+  // unvalidated AI suggestions as confirmed identifications.
+  if (raw.uncertain === true || raw.uncertaintyState === "UNCERTAIN" ||
+      raw.uncertaintyState === "UNSUPPORTED_INPUT") {
+    return null;
+  }
+
   const map = getLabelMap();
   const keys = Object.keys(map.classToSpecies || {});
   const lower = String(raw.species).trim().toLowerCase();
@@ -108,15 +128,24 @@ export async function analyseFrame(imageB64?: string, frameFile?: string): Promi
   let conservation: string | undefined;
   if (speciesIds.length > 0) {
     try {
-      const db = getDb();
-      const row = db
-        .prepare("SELECT conservation, threat_level FROM species WHERE id = ?")
-        .get(speciesIds[0]) as any;
+      const row = await dbQueryOne<any>(
+        "SELECT conservation, threat_level FROM species WHERE id = $1",
+        [speciesIds[0]]
+      );
       if (row) conservation = row.threat_level ?? row.conservation;
     } catch { /* enrichment is best-effort */ }
   }
 
-  const confidence = Math.round((raw.confidence ?? raw.score ?? 0) * 1000) / 10;
+  // ── Confidence unit ────────────────────────────────────────────────────────
+  // CANONICAL UNIT: a fraction in [0, 1]. This function used to return a
+  // PERCENT (`* 1000 / 10` → 95.7) while every other evidence producer stored a
+  // fraction (0.72–1.0). One column, two units:
+  //   · AVG(confidence) read 950% (impossible)
+  //   · LiveCameraFeed / InspectionConsole multiply by 100, so these rows
+  //     rendered as "9570%"
+  //   · incidentReport.formatConfidence needed a `> 1` heuristic to cope
+  // The nullable-confidence test also flags a negative or non-finite value.
+  const confidence = normaliseConfidence(raw.confidence ?? raw.score);
 
   return {
     kind: "marine_species",
@@ -126,5 +155,10 @@ export async function analyseFrame(imageB64?: string, frameFile?: string): Promi
     simulation: true,
     conservation,
     frameFile: file ?? undefined,
+    modelId: typeof raw.modelId === "string" ? raw.modelId : undefined,
+    modelVersion: typeof raw.modelVersion === "string" ? raw.modelVersion : undefined,
+    actualModel: typeof raw.actualModel === "string" ? raw.actualModel : undefined,
+    modelFallback: typeof raw.fallback === "boolean" ? raw.fallback : undefined,
+    limitation: typeof raw.limitation === "string" ? raw.limitation : undefined,
   };
 }

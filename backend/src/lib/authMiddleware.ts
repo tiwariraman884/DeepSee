@@ -25,6 +25,7 @@
  */
 import type { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
+import { dbQueryOne } from "../db/adapter";
 
 const SECRET = process.env.AUTH_SECRET || process.env.SESSION_SECRET;
 
@@ -38,6 +39,15 @@ function b64url(data: string): string {
 
 function fromB64url(data: string): string {
   return Buffer.from(data, "base64url").toString("utf8");
+}
+
+/** Constant-time string comparison for equal-length tokens (avoids the timing
+ * side channel of `!==`, which short-circuits on the first differing byte). */
+function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
 }
 
 /**
@@ -72,21 +82,98 @@ export function assertSafeProductionAuth(): void {
   );
 }
 
-function verifyToken(token: string): { id: string; role: string } | null {
+interface VerifiedToken {
+  id: string;
+  role: string;
+  email?: string;
+  iat?: number;
+}
+
+/**
+ * Verify an HMAC-SHA256 session token.
+ *
+ * A token is accepted only when ALL of the following hold:
+ *   - exactly three dot-separated segments
+ *   - header declares `alg: HS256` (no `none`, no algorithm confusion)
+ *   - the signature matches, compared in CONSTANT TIME
+ *   - the payload carries a string `id` and `role`
+ *   - `exp` is present and in the future (an absent `exp` is NOT accepted —
+ *     previously any token without an expiry was honoured forever)
+ */
+
+// ─── Token denylist (logout revocation) ──────────────────────────────────────
+// In-process store keyed by the token's signature (the last segment of the JWT).
+// Entries self-expire at the token's own `exp` to bound memory growth.
+// Survives for the lifetime of the process — a restart clears it, which is
+// acceptable because a restart also invalidates every in-flight connection.
+// For multi-process deployments, replace with a Redis SET with EXPIREAT.
+interface DenyEntry { exp: number }
+const _denylist = new Map<string, DenyEntry>();
+
+// Sweep expired entries every 15 minutes.
+const _denySweep = setInterval(() => {
+  const now = Math.floor(Date.now() / 1000);
+  for (const [sig, entry] of _denylist) {
+    if (entry.exp < now) _denylist.delete(sig);
+  }
+}, 15 * 60 * 1000);
+_denySweep.unref?.();
+
+/** Revoke a raw JWT string. Safe to call with any string — invalid tokens are ignored. */
+export function revokeToken(rawToken: string): void {
+  try {
+    const parts = rawToken.split(".");
+    if (parts.length !== 3) return;
+    const payload = JSON.parse(fromB64url(parts[1]));
+    if (typeof payload?.exp !== "number") return;
+    _denylist.set(parts[2], { exp: payload.exp });
+  } catch { /* ignore */ }
+}
+
+/** Clear the denylist — test teardown only. */
+export function clearDenylistForTests(): void {
+  _denylist.clear();
+}
+
+function isRevoked(sig: string): boolean {
+  return _denylist.has(sig);
+}
+
+function verifyTokenImpl(token: string): VerifiedToken | null {
   try {
     const parts = token.split(".");
-    if (parts.length === 3) {
-      const [header, body, sig] = parts;
-      const unsigned = `${header}.${body}`;
-      const expectedSig = crypto.createHmac("sha256", SECRET!).update(unsigned).digest("base64url");
-      if (sig !== expectedSig) return null;
-      const payload = JSON.parse(fromB64url(body));
-      if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
-      return { id: payload.id, role: payload.role };
-    }
+    if (parts.length !== 3) return null;
+    const [headerB64, bodyB64, sig] = parts;
+
+    const header = JSON.parse(fromB64url(headerB64));
+    if (!header || header.alg !== "HS256") return null;
+
+    const unsigned = `${headerB64}.${bodyB64}`;
+    const expectedSig = crypto.createHmac("sha256", SECRET!).update(unsigned).digest("base64url");
+    if (!safeEqual(sig, expectedSig)) return null;
+
+    // Check denylist before decoding the payload — revoked tokens are rejected
+    // regardless of signature validity or expiry.
+    if (isRevoked(sig)) return null;
+
+    const payload = JSON.parse(fromB64url(bodyB64));
+    if (typeof payload?.exp !== "number") return null;
+    if (payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (typeof payload.id !== "string" || !payload.id) return null;
+    if (typeof payload.role !== "string" || !payload.role) return null;
+
+    return {
+      id: payload.id,
+      role: payload.role,
+      ...(typeof payload.email === "string" ? { email: payload.email } : {}),
+      ...(typeof payload.iat === "number" ? { iat: payload.iat } : {}),
+    };
   } catch { /* invalid token */ }
   return null;
 }
+
+/** Exported for the auth regression suite. Not part of the route surface. */
+export const verifyToken = verifyTokenImpl;
 
 /**
  * Require authentication. Checks for:
@@ -94,7 +181,22 @@ function verifyToken(token: string): { id: string; role: string } | null {
  * 2. auth-token cookie (browser sessions)
  * 3. API key in X-API-Key header (programmatic access)
  */
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+async function isSessionInvalidatedByPasswordChange(user: VerifiedToken): Promise<boolean> {
+  if (typeof user.iat !== "number") return false;
+  try {
+    const row = await dbQueryOne<{ password_changed_at: string | Date | null }>(
+      "SELECT password_changed_at FROM users WHERE id = $1",
+      [user.id]
+    );
+    if (!row?.password_changed_at) return false;
+    const changedMs = new Date(row.password_changed_at).getTime();
+    return Number.isFinite(changedMs) && changedMs > user.iat * 1000;
+  } catch {
+    return false;
+  }
+}
+
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   // Test-only bypass — see the header note. Requires a real Jest worker AND an
   // explicit opt-in; NODE_ENV=test by itself falls through to real JWT checks.
   if (testAuthBypassEnabled()) {
@@ -103,9 +205,20 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   }
 
 
-  // Check API key first
-  const apiKey = req.headers["x-api-key"] as string;
-  if (apiKey && apiKey === process.env.API_KEY) {
+  // Check API key first. Both sides are compared only when API_KEY is set —
+  // otherwise `apiKey === undefined` would authenticate the request by send
+  // "X-API-Key: undefined" on a deployment that never configured a key.
+  const apiKey = req.headers["x-api-key"] as string | undefined;
+  const configuredApiKey = process.env.API_KEY;
+  if (
+    typeof apiKey === "string" &&
+    typeof configuredApiKey === "string" &&
+    configuredApiKey.length > 0 &&
+    crypto.timingSafeEqual(
+      crypto.createHash("sha256").update(apiKey).digest(),
+      crypto.createHash("sha256").update(configuredApiKey).digest()
+    )
+  ) {
     (req as any).user = { id: "api-client", role: "service" };
     return next();
   }
@@ -115,7 +228,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   if (authHeader?.startsWith("Bearer ")) {
     const token = authHeader.slice(7);
     const user = verifyToken(token);
-    if (user) {
+    if (user && !(await isSessionInvalidatedByPasswordChange(user))) {
       (req as any).user = user;
       return next();
     }
@@ -125,7 +238,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const cookieToken = req.cookies?.["auth-token"] || req.cookies?.session_token;
   if (cookieToken) {
     const user = verifyToken(cookieToken);
-    if (user) {
+    if (user && !(await isSessionInvalidatedByPasswordChange(user))) {
       (req as any).user = user;
       return next();
     }
@@ -143,13 +256,21 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
     (req as any).user = { id: "test-user", role: "admin" };
     return next();
   }
-  
-  const user = (req as any).user;
-  if (!user || user.role !== "admin") {
-    res.status(403).json({ error: "Admin access required" });
+
+  const checkRole = () => {
+    const user = (req as any).user;
+    if (!user || user.role !== "admin") {
+      res.status(403).json({ error: "Admin access required" });
+      return;
+    }
+    next();
+  };
+
+  if (!(req as any).user) {
+    void requireAuth(req, res, checkRole);
     return;
   }
-  next();
+  checkRole();
 }
 
 /**

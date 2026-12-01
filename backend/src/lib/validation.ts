@@ -18,6 +18,7 @@ export const sensorPredictSchema = z.object({
 export const sensorIngestSchema = z.object({
   sensorId: z.string().min(1).max(100),
   sensorName: z.string().min(1).max(200).optional(),
+  readingId: z.string().min(1).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
   temperature: z.number().min(-5).max(50).optional(),
   ph: z.number().min(0).max(14).optional(),
   salinity: z.number().min(0).max(50).optional(),
@@ -60,6 +61,21 @@ export const signupSchema = z.object({
   password: z.string().min(8).max(200),
 });
 
+// PATCH/PUT /api/auth/profile. `fullName` and `name` are both accepted because
+// the frontend profile card sends `fullName` while older clients send `name`.
+// `role` is intentionally NOT part of this schema.
+export const profilePatchSchema = z
+  .object({
+    fullName: z.string().min(1).max(100).optional(),
+    name: z.string().min(1).max(100).optional(),
+    email: z.string().email().max(320).optional(),
+    organization: z.string().max(200).optional(),
+    avatar: z.string().max(500).optional(),
+  })
+  // Reject unknown keys instead of silently ignoring them (a body carrying
+  // `role: "admin"` is a probe, and should be an error, not a no-op).
+  .strict();
+
 // ─── Settings ─────────────────────────────────────────────────────────────────
 export const settingsPatchSchema = z.object({
   profile: z.object({
@@ -81,4 +97,5 @@ export type PollutionForecastInput = z.infer<typeof pollutionForecastSchema>;
 export type SpeciesClassifyInput = z.infer<typeof speciesClassifySchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SignupInput = z.infer<typeof signupSchema>;
+export type ProfilePatchInput = z.infer<typeof profilePatchSchema>;
 export type SettingsPatchInput = z.infer<typeof settingsPatchSchema>;

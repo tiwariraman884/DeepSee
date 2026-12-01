@@ -31,7 +31,7 @@ import path from "path";
 import { analyseFrame } from "../lib/inspectionAI";
 import { getOrCreateIncidentReport } from "../lib/incidentReport";
 import { eventBus } from "../lib/eventBus";
-import { getDb } from "../db";
+import { dbExecute, dbQueryOne } from "../db/adapter";
 import { generateFixtureBmp, decodeBmp, sniffMimeType } from "../lib/vision/bmp";
 import { analyzeFrameQuality } from "../lib/vision/quality";
 import { preprocessFrame } from "../lib/vision/preprocess";
@@ -71,18 +71,19 @@ app.use("/api/vision", visionRoutes);
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "deepsea-vision-test-"));
 
-beforeAll(() => {
+beforeAll(async () => {
   // Parent inspection row: inspection_evidence.inspection_id is a real FK.
-  const db = getDb();
   const now = new Date().toISOString();
-  db.prepare(
-    `INSERT OR REPLACE INTO drone_inspections
+  await dbExecute(
+    `INSERT INTO drone_inspections
        (id, drone_id, drone_name, sensor_id, sensor_name, phase, eta_seconds,
         progress, target_lat, target_lng, origin_lat, origin_lng, route_json, started_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    "insp-vision-test", "drone-test", "TestDrone", "sensor_001", "Temp Station Alpha",
-    "inspecting", 10, 50, 18.0, -77.0, 18.0, -77.0, "[]", now
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      "insp-vision-test", "drone-test", "TestDrone", "sensor_001", "Temp Station Alpha",
+      "inspecting", 10, 50, 18.0, -77.0, 18.0, -77.0, "[]", now,
+    ]
   );
 });
 
@@ -126,7 +127,7 @@ function freshPipeline() {
   });
 }
 
-afterAll(() => {
+afterAll(async () => {
   visionPipeline.resetForTests();
   resetVisionRuntimeForTests();
   eventBus.clear();
@@ -134,11 +135,10 @@ afterAll(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   } catch { /* ignore */ }
   try {
-    const db = getDb();
-    db.prepare("DELETE FROM vision_frames WHERE inspection_id = 'insp-vision-test'").run();
-    db.prepare("DELETE FROM inspection_evidence WHERE inspection_id = 'insp-vision-test'").run();
-    db.prepare("DELETE FROM incident_reports WHERE inspection_id = 'insp-vision-test'").run();
-    db.prepare("DELETE FROM drone_inspections WHERE id = 'insp-vision-test'").run();
+    await dbExecute("DELETE FROM vision_frames WHERE inspection_id = 'insp-vision-test'");
+    await dbExecute("DELETE FROM inspection_evidence WHERE inspection_id = 'insp-vision-test'");
+    await dbExecute("DELETE FROM incident_reports WHERE inspection_id = 'insp-vision-test'");
+    await dbExecute("DELETE FROM drone_inspections WHERE id = 'insp-vision-test'");
   } catch { /* best-effort */ }
 });
 
@@ -330,7 +330,7 @@ describe("I/J. evidence frame linkage and provenance", () => {
     const detection = await pipe.processNext();
     expect(detection).toBeTruthy();
 
-    const evidenceId = persistVisionEvidence({
+    const evidenceId = await persistVisionEvidence({
       inspectionId: "insp-vision-test",
       droneId: "drone-test",
       detection: detection!,
@@ -338,12 +338,11 @@ describe("I/J. evidence frame linkage and provenance", () => {
     });
     expect(evidenceId).toBeTruthy();
 
-    const db = getDb();
-    const row = db.prepare("SELECT frame_id, source_type FROM inspection_evidence WHERE id = ?").get(evidenceId) as any;
+    const row = await dbQueryOne<any>("SELECT frame_id, source_type FROM inspection_evidence WHERE id = $1", [evidenceId]);
     expect(row.frame_id).toBe(frame.frameId);
     expect(row.source_type).toBe(VisionSourceType.FIXTURE_VIDEO);
 
-    const frow = db.prepare("SELECT source_type, processing_status FROM vision_frames WHERE id = ?").get(frame.frameId) as any;
+    const frow = await dbQueryOne<any>("SELECT source_type, processing_status FROM vision_frames WHERE id = $1", [frame.frameId]);
     expect(frow.source_type).toBe(VisionSourceType.FIXTURE_VIDEO);
     expect(frow.processing_status).toBe("PROCESSED");
 
@@ -361,14 +360,13 @@ describe("K. simulated path preserved", () => {
     expect(pipe.submitFrame(frame)).toBe("queued");
     const detection = await pipe.processNext();
     expect(detection).toBeTruthy();
-    const evidenceId = persistVisionEvidence({
+    const evidenceId = await persistVisionEvidence({
       inspectionId: "insp-vision-test",
       droneId: "drone-test",
       detection: detection!,
       frame,
     });
-    const db = getDb();
-    const row = db.prepare("SELECT source_type FROM inspection_evidence WHERE id = ?").get(evidenceId) as any;
+    const row = await dbQueryOne<any>("SELECT source_type FROM inspection_evidence WHERE id = $1", [evidenceId]);
     expect(row.source_type).toBe(VisionSourceType.SIMULATED);
     pipe.resetForTests();
   });
@@ -407,7 +405,12 @@ describe("M. USB unavailable state (no silent fallback)", () => {
       VisionErrorCode.CAMERA_STREAM_UNAVAILABLE,
     ]).toContain(st.errorCode);
     await expect(src.captureFrame("insp-vision-test", 1)).rejects.toBeInstanceOf(VisionError);
-  });
+    // `connect()` probes real hardware. On a machine WITHOUT the camera the
+    // probe returns immediately (the default 5 s timeout is ample), but on one
+    // WITH a camera present the enumeration is slow enough to exceed Jest's
+    // default per-test timeout — a host-dependent flake, not a logic failure.
+    // The assertion is unchanged; only the budget is explicit.
+  }, 30_000);
 
   it("ROV source is reserved and reports not-connected", async () => {
     const src = new RovCameraSource();
@@ -447,33 +450,38 @@ describe("N. RTSP configuration validation", () => {
 
 describe("O. incident report vision fields", () => {
   const O_INSP = "insp-vision-test-o";
-  it("exposes frame counts and representative frame from persisted rows", () => {
-    const db = getDb();
+  it("exposes frame counts and representative frame from persisted rows", async () => {
     const now = new Date().toISOString();
-    db.prepare(
-      `INSERT OR REPLACE INTO drone_inspections
+    await dbExecute(
+      `INSERT INTO drone_inspections
          (id, drone_id, drone_name, sensor_id, sensor_name, phase, eta_seconds,
           progress, target_lat, target_lng, origin_lat, origin_lng, route_json,
           severity, threat_json, summary, started_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      O_INSP, "drone-test", "TestDrone", "sensor_001", "Temp Station Alpha",
-      "complete", 10, 100, 18.0, -77.0, 18.0, -77.0, "[]",
-      "high", "[]", "Vision test inspection.", now, now
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        O_INSP, "drone-test", "TestDrone", "sensor_001", "Temp Station Alpha",
+        "complete", 10, 100, 18.0, -77.0, 18.0, -77.0, "[]",
+        "high", "[]", "Vision test inspection.", now, now,
+      ]
     );
     for (const [id, status] of [["frm-o-1", "PROCESSED"], ["frm-o-2", "PROCESSED"], ["frm-o-3", "DROPPED"]] as const) {
-      db.prepare(
-        `INSERT OR REPLACE INTO vision_frames
+      await dbExecute(
+        `INSERT INTO vision_frames
            (id, inspection_id, source_type, camera_id, sequence_number, captured_at, processing_status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, O_INSP, VisionSourceType.FIXTURE_VIDEO, "fixture-camera-01", 1, now, status, now);
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (id) DO NOTHING`,
+        [id, O_INSP, VisionSourceType.FIXTURE_VIDEO, "fixture-camera-01", 1, now, status, now]
+      );
     }
-    db.prepare(
-      `INSERT OR REPLACE INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run("ev-o-1", O_INSP, "marine_species", "Test Species", 90, "d", now, "frm-o-1", VisionSourceType.FIXTURE_VIDEO);
+    await dbExecute(
+      `INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT (id) DO NOTHING`,
+      ["ev-o-1", O_INSP, "marine_species", "Test Species", 90, "d", now, "frm-o-1", VisionSourceType.FIXTURE_VIDEO]
+    );
 
-    const { report } = getOrCreateIncidentReport(O_INSP, null);
+    const { report } = await getOrCreateIncidentReport(O_INSP, null);
     expect(report.vision.framesCaptured).toBe(3);
     expect(report.vision.framesProcessed).toBe(2);
     expect(report.vision.framesDropped).toBe(1);
@@ -481,10 +489,10 @@ describe("O. incident report vision fields", () => {
     expect(report.vision.representativeFrameId).toBe("frm-o-1");
 
     // Fixture-local cleanup (suite afterAll covers the shared id too).
-    db.prepare("DELETE FROM vision_frames WHERE inspection_id = ?").run(O_INSP);
-    db.prepare("DELETE FROM inspection_evidence WHERE inspection_id = ?").run(O_INSP);
-    db.prepare("DELETE FROM incident_reports WHERE inspection_id = ?").run(O_INSP);
-    db.prepare("DELETE FROM drone_inspections WHERE id = ?").run(O_INSP);
+    await dbExecute("DELETE FROM vision_frames WHERE inspection_id = $1", [O_INSP]);
+    await dbExecute("DELETE FROM inspection_evidence WHERE inspection_id = $1", [O_INSP]);
+    await dbExecute("DELETE FROM incident_reports WHERE inspection_id = $1", [O_INSP]);
+    await dbExecute("DELETE FROM drone_inspections WHERE id = $1", [O_INSP]);
   });
 });
 
@@ -638,14 +646,13 @@ describe("6E. USB → pipeline → inference → evidence", () => {
     expect(pipe.submitFrame(frame)).toBe("queued");
     const detection = await pipe.processNext();
     expect(detection).toBeTruthy();
-    const evidenceId = persistVisionEvidence({
+    const evidenceId = await persistVisionEvidence({
       inspectionId: "insp-vision-test",
       droneId: "drone-test",
       detection: detection!,
       frame,
     });
-    const db = getDb();
-    const row = db.prepare("SELECT frame_id, source_type FROM inspection_evidence WHERE id = ?").get(evidenceId) as any;
+    const row = await dbQueryOne<any>("SELECT frame_id, source_type FROM inspection_evidence WHERE id = $1", [evidenceId]);
     expect(row.frame_id).toBe(frame.frameId);
     expect(row.source_type).toBe(VisionSourceType.USB_CAMERA);
     await src.disconnect();

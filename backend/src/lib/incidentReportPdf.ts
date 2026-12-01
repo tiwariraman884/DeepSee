@@ -116,7 +116,11 @@ export function buildIncidentReportPdf(report: IncidentReport): Promise<Buffer> 
       kv(doc, "Vision source:", report.vision.sourceType ?? "not recorded");
       kv(doc, "Frames:", `${report.vision.framesCaptured} captured / ${report.vision.framesProcessed} processed / ${report.vision.framesDropped} dropped`);
       report.inspection.findings.forEach((f, i) => {
-        cell(doc, `  ${i + 1}. ${f.label} — ${f.confidence !== null ? `${Math.round(f.confidence > 1 ? f.confidence : f.confidence * 100)}%` : "n/a"}`);
+        const isSpecies = f.kind === "marine_species";
+        const labelText = isSpecies
+          ? `${f.label} (AI species suggestion — unverified)` // FPC-029: not a confirmed identification
+          : f.label;
+        cell(doc, `  ${i + 1}. ${labelText} — ${f.confidence !== null ? `${Math.round(f.confidence > 1 ? f.confidence : f.confidence * 100)}%` : "n/a"}`);
       });
       doc.moveDown(0.3);
       doc.fontSize(10).font("Helvetica").fillColor(INK).text(report.inspection.summary ?? "No summary recorded.", { width: 500 });

@@ -5,6 +5,7 @@
 :root {
   --background: #0f172a;
   --foreground: #f8fafc;
+  --font-inter: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 html {
@@ -160,4 +161,23 @@ body {
 }
 .skip-link:focus {
   top: 1rem;
+}
+
+/*
+* Header/footer must sit OUTSIDE <main>, but the skip link targets #main-content.
+* Previously every page put <header> INSIDE <main>, so the banner landmark was
+* nested in the main landmark and the skip link could not reach the top banner.
+* This restores the correct landmark order without touching page layout:
+* the header keeps its absolute positioning relative to the page wrapper.
+*/
+.masthead {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 50;
+}
+
+/* The main landmark must be focusable for the skip link to move focus. */
+#main-content:focus {
+  outline: none;
 }

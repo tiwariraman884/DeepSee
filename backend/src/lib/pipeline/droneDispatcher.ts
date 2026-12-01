@@ -4,8 +4,10 @@
  */
 import { eventBus, TOPICS, AnomalyEvent, InspectionReadyEvent, InspectionCompletedEvent } from "../eventBus";
 import { sseManager } from "../sseManager";
-import { getDb } from "../../db";
+import { dbExecute, dbQuery, dbQueryOne } from "../../db/adapter";
 import { selectDrone, MIN_BATTERY_PCT, formatEta } from "../droneSelection";
+import { reserveDroneAtomic, recoverInterruptedMissions } from "../missionLifecycle";
+import { newSpanId, newTraceId, recordSpan } from "../logger";
 const searoute = require("searoute-js");
 
 const ACTIVE_MISSION_TIMEOUT_MS = 120_000;
@@ -89,6 +91,7 @@ export class DroneDispatcher {
   private unsubscribe: (() => void) | null = null;
   private unsubscribeCompleted: (() => void) | null = null;
   private activeInspection: { id: string; droneId: string; startedAt: number } | null = null;
+  private dispatching = false;
   private missionTimers = new Set<NodeJS.Timeout>();
 
   start(): void {
@@ -96,7 +99,7 @@ export class DroneDispatcher {
     if (!this.unsubscribe) {
       this.unsubscribe = eventBus.subscribe<AnomalyEvent>(
         TOPICS.ML_ANOMALY,
-        (anomaly) => this.handleAnomaly(anomaly)
+        (anomaly) => { void this.handleAnomaly(anomaly); }
       );
     }
     if (!this.unsubscribeCompleted) {
@@ -105,7 +108,27 @@ export class DroneDispatcher {
         (payload) => this.handleInspectionCompleted(payload)
       );
     }
+    void this.ensureSimulatedFleetSeeded().catch(() => {});
+    void recoverInterruptedMissions().catch(() => {});
     console.log("[Pipeline] Drone dispatcher started");
+  }
+
+  /**
+   * FPC-034: Ensure fresh PostgreSQL installs have simulated drones available
+   * without requiring a separate manual seed call before first dispatch.
+   */
+  private async ensureSimulatedFleetSeeded(): Promise<void> {
+    const row = await dbQueryOne<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM drones");
+    if (Number(row?.cnt ?? 0) > 0) return;
+    const now = new Date().toISOString();
+    await dbExecute(
+      `INSERT INTO drones (id, name, status, battery, lat, lng, depth, speed, region, last_update)
+       VALUES
+         ('drone_001', 'Sentinel-01', 'idle', 94, 36.75, -122.02, 0, 14, 'Pacific', $1),
+         ('drone_002', 'Nautilus-02', 'idle', 88, 36.85, -121.95, 0, 12, 'Pacific', $1)
+       ON CONFLICT (id) DO NOTHING`,
+      [now]
+    );
   }
 
   stop(): void {
@@ -164,13 +187,14 @@ export class DroneDispatcher {
     );
   }
 
-  private handleAnomaly(anomaly: AnomalyEvent): void {
+  private async handleAnomaly(anomaly: AnomalyEvent): Promise<void> {
+    if (this.dispatching) {
+      console.log("[Pipeline] Dispatch suppressed — concurrent dispatch in progress");
+      return;
+    }
+    this.dispatching = true;
     try {
-      const db = getDb();
-      const sensor = db.prepare("SELECT lat, lng FROM sensors WHERE id = ?").get(anomaly.sensorId) as any;
-      if (!sensor) return;
-
-      // Single-mission guard
+      // Single-mission guard (check before awaiting DB)
       if (this.activeInspection) {
         const age = Date.now() - this.activeInspection.startedAt;
         if (age < ACTIVE_MISSION_TIMEOUT_MS) {
@@ -180,8 +204,11 @@ export class DroneDispatcher {
         this.activeInspection = null;
       }
 
+      const sensor = await dbQueryOne<any>("SELECT lat, lng FROM sensors WHERE id = $1", [anomaly.sensorId]);
+      if (!sensor) return;
+
       // Select drone
-      const candidates = db.prepare("SELECT id, name, lat, lng, battery, status FROM drones").all() as any[];
+      const candidates = await dbQuery<any>("SELECT id, name, lat, lng, battery, status FROM drones");
       const selection = selectDrone(candidates, { targetLat: sensor.lat, targetLng: sensor.lng });
 
       if (!selection) {
@@ -189,9 +216,11 @@ export class DroneDispatcher {
         return;
       }
 
-      this.dispatchDrone(anomaly, sensor, selection);
+      await this.dispatchDrone(anomaly, sensor, selection);
     } catch (err: any) {
       console.error("[Pipeline] Drone dispatch error:", err.message);
+    } finally {
+      this.dispatching = false;
     }
   }
 
@@ -210,8 +239,7 @@ export class DroneDispatcher {
     });
   }
 
-  private dispatchDrone(anomaly: AnomalyEvent, sensor: any, selection: any): void {
-    const db = getDb();
+  private async dispatchDrone(anomaly: AnomalyEvent, sensor: any, selection: any): Promise<void> {
     const drone = selection.selected;
     const targetLat = sensor.lat;
     const targetLng = sensor.lng;
@@ -221,42 +249,76 @@ export class DroneDispatcher {
     // Generate maritime route
     const pathCoordinates = this.computeRoute(currentLat, currentLng, targetLat, targetLng);
 
-    // Mark drone active
+    // Atomically reserve drone before creating mission/inspection
     const startedAt = new Date().toISOString();
-    try {
-      db.prepare("UPDATE drones SET status = 'active', last_update = ? WHERE id = ?").run(startedAt, drone.id);
-    } catch { /* DB busy */ }
-
-    // Create inspection record
     const inspectionId = `insp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const reserved = await reserveDroneAtomic(drone.id, inspectionId);
+    if (!reserved) {
+      console.warn(`[Pipeline] Drone ${drone.id} already reserved concurrently — skipping duplicate dispatch`);
+      return;
+    }
+
     this.activeInspection = { id: inspectionId, droneId: drone.id, startedAt: Date.now() };
 
+    const alertId = `alert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     try {
-      db.prepare(
+      await dbExecute(
+        `INSERT INTO alerts (id, type, message, location, timestamp, read, resolved, category, related_entity)
+         VALUES ($1, 'critical', $2, $3, $4, FALSE, FALSE, 'pollution', $5)`,
+        [
+          alertId,
+          `Anomaly confirmed — drone dispatched [direct] (pH ${anomaly.reading?.ph ?? "n/a"}, score ${Number(anomaly.score ?? 0).toFixed(3)})`,
+          anomaly.sensorName,
+          anomaly.timestamp,
+          inspectionId,
+        ]
+      );
+    } catch (alertErr: any) {
+      console.warn("[Pipeline] Could not create dispatch alert:", alertErr.message);
+    }
+
+    try {
+      const initialLog = [
+        {
+          from: "planned",
+          to: "en_route",
+          actorId: "system",
+          reason: selection.reason,
+          correlationId: anomaly.reading?.readingId ?? null,
+          at: startedAt,
+        },
+      ];
+      await dbExecute(
         `INSERT INTO drone_inspections
-         (id, drone_id, drone_name, sensor_id, sensor_name, phase, eta_seconds, progress,
-          target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km)
-         VALUES (?, ?, ?, ?, ?, 'en_route', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        inspectionId, drone.id, drone.name, anomaly.sensorId, anomaly.sensorName,
-        selection.etaSeconds, targetLat, targetLng, currentLat, currentLng,
-        JSON.stringify(pathCoordinates), startedAt, selection.reason, selection.distanceKm
+         (id, drone_id, drone_name, alert_id, sensor_id, sensor_name, phase, lifecycle_state, eta_seconds, progress,
+          target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km, source_reading_id, correlation_id, transition_log)
+         VALUES ($1, $2, $3, $4, $5, $6, 'en_route', 'en_route', $7, 0, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18::jsonb)
+         ON CONFLICT DO NOTHING`,
+        [
+          inspectionId, drone.id, drone.name, alertId, anomaly.sensorId, anomaly.sensorName,
+          selection.etaSeconds, targetLat, targetLng, currentLat, currentLng,
+          JSON.stringify(pathCoordinates), startedAt, selection.reason, selection.distanceKm,
+          anomaly.reading?.readingId ?? null,
+          anomaly.reading?.readingId ?? null,
+          JSON.stringify(initialLog),
+        ]
       );
     } catch (inspErr: any) {
       console.warn("[Pipeline] Could not create inspection record:", inspErr.message);
     }
 
-    // Link to alert
-    try {
-      const alertRow = db.prepare(
-        "SELECT id FROM alerts WHERE resolved = 0 AND location = ? ORDER BY timestamp DESC LIMIT 1"
-      ).get(anomaly.sensorName) as any;
-      if (alertRow) {
-        db.prepare("UPDATE drone_inspections SET alert_id = ? WHERE id = ?").run(alertRow.id, inspectionId);
-      }
-    } catch { /* best-effort */ }
-
     // Broadcast dispatch
+    recordSpan({
+      traceId: newTraceId(),
+      spanId: newSpanId(),
+      name: "mission.dispatch",
+      service: "deepsea-dispatcher",
+      correlationId: anomaly.reading?.readingId ?? inspectionId,
+      startedAt,
+      durationMs: 0,
+      status: "ok",
+      attributes: { inspectionId, droneId: drone.id, sensorId: anomaly.sensorId },
+    });
     sseManager.broadcast("drone_dispatch", {
       reason: "anomaly_detected",
       inspectionId,
@@ -366,11 +428,13 @@ export class DroneDispatcher {
         inspectionId, phase: "en_route", progress,
       });
 
-      try {
-        getDb().prepare("UPDATE drone_inspections SET progress = ? WHERE id = ?").run(progress, inspectionId);
-        getDb().prepare("UPDATE drones SET lat = ?, lng = ?, last_update = ? WHERE id = ?")
-          .run(currentLat, currentLng, new Date().toISOString(), drone.id);
-      } catch { /* DB locked */ }
+      void dbExecute("UPDATE drone_inspections SET progress = $1 WHERE id = $2", [progress, inspectionId]).catch(() => {});
+      void dbExecute("UPDATE drones SET lat = $1, lng = $2, last_update = $3 WHERE id = $4", [
+        currentLat,
+        currentLng,
+        new Date().toISOString(),
+        drone.id,
+      ]).catch(() => {});
 
       if (stepCount >= totalSteps) {
         clearInterval(movementInterval);

@@ -1,20 +1,21 @@
 /**
- * DeepSea ML Worker (Pre-loaded Model Manager)
+ * DeepSea ML Worker — Pre-loaded Model Manager
  * ==============================================
- * Ye Node.js module ek long-running Python process maintain karta hai
- * jo anomaly model ko RAM mein loaded rakhta hai.
+ * Maintains a long-running Python child process that keeps the anomaly model
+ * loaded in RAM. This avoids spawning a new Python process (and reloading the
+ * model) on every prediction request.
  *
- * PROBLEM PEHLE:
- *   Har /api/sensors/predict request par:
- *   → python spawn karo (100-500ms overhead)
- *   → model load karo (300ms+)
- *   → predict karo
- *   Total: ~500-800ms per request ❌
+ * Without this worker:
+ *   Each /api/sensors/predict request would:
+ *   → spawn python (100–500 ms overhead)
+ *   → load the model (~300 ms)
+ *   → run the prediction
+ *   Total: ~500–800 ms per request
  *
- * SOLUTION ABHI:
- *   Server start pe: python spawn karo + model RAM mein load karo
- *   Har request par: stdin mein JSON bhejo, stdout se result lo
- *   Total: ~1-5ms per request ✅ (100x faster!)
+ * With this worker:
+ *   Server start: spawn python once + load model into RAM
+ *   Each request: write JSON to stdin, read result from stdout
+ *   Total: ~1–5 ms per request (100× faster)
  *
  * Protocol: NDJSON (Newline-Delimited JSON) over stdin/stdout
  */
@@ -25,6 +26,13 @@ import { EventEmitter } from "events";
 import { getPythonBin, getMlDir } from "./python";
 import { mlServiceEnabled, mlServiceUrl, mlServicePost } from "./mlService";
 
+/**
+ * Default per-request budget for an in-process prediction. A resident model
+ * answers in ~1-5 ms; anything approaching this is a stuck child, and hanging
+ * forever would stall the sensor consumer (the caller awaits predict()).
+ */
+export const DEFAULT_PREDICT_TIMEOUT_MS = Number(process.env.ML_PREDICT_TIMEOUT_MS ?? 5000);
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 export interface MLPredictionInput {
   temperature: number;
@@ -32,13 +40,23 @@ export interface MLPredictionInput {
   salinity: number;
   oxygen: number;
   turbidity: number;
+  domain?: "auto" | "coastal" | "deep_ocean";
+  stationId?: string;
+  stationCode?: string;
+  source?: string;
+  provider?: string;
 }
 
 export interface MLPredictionResult {
   isAnomaly: boolean;
   score: number;
-  status: "success" | "error";
+  status: "success" | "not_applicable" | "error";
   latency_ms: number;
+  applicability?: "APPLICABLE" | "MODEL_NOT_APPLICABLE";
+  domain?: string;
+  modelId?: string;
+  modelVersion?: string;
+  reason?: string;
   message?: string;
 }
 
@@ -77,8 +95,8 @@ class MLWorker extends EventEmitter {
         signal: AbortSignal.timeout(15000), cache: "no-store",
       });
       if (!response.ok) throw new Error(`ML service health returned ${response.status}`);
-      const data = await response.json() as { status?: string; modelAvailable?: boolean };
-      if (data.status !== "ok" || data.modelAvailable !== true) {
+      const data = await response.json() as { status?: string; modelAvailable?: boolean; anomalyModel?: boolean };
+      if (data.status !== "ok" || (data.modelAvailable !== true && data.anomalyModel !== true)) {
         throw new Error("Remote ML anomaly model unavailable");
       }
       this.ready = true;
@@ -124,8 +142,13 @@ class MLWorker extends EventEmitter {
                   pending.resolve({
                     isAnomaly: msg.isAnomaly,
                     score: msg.score,
-                    status: "success",
+                    status: msg.status ?? "success",
                     latency_ms: msg.latency_ms,
+                    ...(msg.applicability ? { applicability: msg.applicability } : {}),
+                    ...(msg.domain ? { domain: msg.domain } : {}),
+                    ...(msg.modelId ? { modelId: msg.modelId } : {}),
+                    ...(msg.modelVersion ? { modelVersion: msg.modelVersion } : {}),
+                    ...(msg.reason ? { reason: msg.reason } : {}),
                   });
                 }
               }
@@ -160,7 +183,17 @@ class MLWorker extends EventEmitter {
           this.restartAttempts++;
           const delay = Math.min(1000 * this.restartAttempts, 10000);
           console.log(`[MLWorker] Restarting in ${delay}ms (attempt ${this.restartAttempts}/${this.MAX_RESTARTS})...`);
-          setTimeout(() => this.start().catch(console.error), delay);
+          // Track the restart in `startPromise` exactly as ensureStarted() does.
+          // The bare `this.start().catch(...)` here left startPromise null, so
+          // getLifecycleState() reported "unavailable" while a restart was in
+          // flight and a concurrent ensureStarted() could spawn a SECOND Python
+          // process — two processes sharing one stdin/stdout protocol.
+          setTimeout(() => {
+            if (this.stopped) return;
+            this.startPromise = this.start()
+              .catch((err) => { console.error("[MLWorker] Restart failed:", err?.message ?? err); })
+              .finally(() => { this.startPromise = null; });
+          }, delay).unref?.();
         } else {
           console.error("[MLWorker] Max restarts reached. Giving up.");
         }
@@ -201,7 +234,7 @@ class MLWorker extends EventEmitter {
   }
 
   /** Predict (async, sub-5ms once model is in RAM) */
-  async predict(input: MLPredictionInput, timeoutMs = 5000): Promise<MLPredictionResult> {
+  async predict(input: MLPredictionInput, timeoutMs = DEFAULT_PREDICT_TIMEOUT_MS): Promise<MLPredictionResult> {
     if (mlServiceEnabled()) {
       const t0 = Date.now();
       try {
@@ -273,18 +306,26 @@ class MLWorker extends EventEmitter {
     }
     if (this.process) {
       this.stopped = true; // exit handler must not auto-restart
-      this.process.kill("SIGTERM");
-      // Detach the child and its stdio pipes from the event loop so the parent
-      // (e.g. a Jest worker) can exit without waiting for the OS to reap the
-      // killed process.
-      try {
-        this.process.unref?.();
-        (this.process.stdin as any)?.unref?.();
-        (this.process.stdout as any)?.unref?.();
-        (this.process.stderr as any)?.unref?.();
-      } catch { /* already gone */ }
+      const child = this.process;
       this.process = null;
       this.ready = false;
+
+      // Order matters on Windows: SIGTERM is emulated as TerminateProcess, and
+      // destroying the parent's ends of the pipes first avoids EPIPE noise from
+      // the dying child's writes.
+      //
+      // `.unref()` alone was NOT sufficient and is why Jest kept printing
+      // "did not exit one second after the test run": unref only removes the
+      // handle from the event-loop ref count, it does not close the socket. Two
+      // pipe sockets stayed open after every stop(). `.destroy()` / `.end()`
+      // actually release them. unref() is kept as a belt-and-braces measure for
+      // older Node versions where destroy() is not on the type.
+      try { child.stdin?.end(); } catch { /* already closed */ }
+      try { child.stdin?.destroy(); } catch { /* already destroyed */ }
+      try { child.stdout?.destroy(); } catch { /* already destroyed */ }
+      try { child.stderr?.destroy(); } catch { /* already destroyed */ }
+      try { child.unref?.(); } catch { /* already unref'd */ }
+      try { child.kill("SIGTERM"); } catch { /* already exited */ }
     }
   }
 }

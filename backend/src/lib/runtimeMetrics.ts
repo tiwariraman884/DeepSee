@@ -15,6 +15,17 @@ const MAX_SAMPLES = 200;
 
 const mlInferenceMs: number[] = [];
 const pipelineMs: number[] = [];
+const anomalyScores: number[] = [];
+const mlCounters = {
+  modelVersion: "1.0.0",
+  requests: 0,
+  success: 0,
+  failures: 0,
+  notApplicable: 0,
+  missingFeatureEvents: 0,
+  unsupportedInputs: 0,
+  sourceCounts: {} as Record<string, number>,
+};
 
 function pushBounded(series: number[], value: number): void {
   if (!Number.isFinite(value) || value < 0) return;
@@ -75,8 +86,62 @@ export function getMaxSamples(): number {
   return MAX_SAMPLES;
 }
 
+export function recordMlOutcome(params: {
+  success: boolean;
+  score?: number;
+  sourceOrigin?: string;
+}): void {
+  mlCounters.requests++;
+  if (params.success) {
+    mlCounters.success++;
+    if (typeof params.score === "number" && Number.isFinite(params.score)) {
+      anomalyScores.push(params.score);
+      if (anomalyScores.length > MAX_SAMPLES) anomalyScores.splice(0, anomalyScores.length - MAX_SAMPLES);
+    }
+  } else {
+    mlCounters.failures++;
+  }
+  if (params.sourceOrigin) {
+    mlCounters.sourceCounts[params.sourceOrigin] = (mlCounters.sourceCounts[params.sourceOrigin] ?? 0) + 1;
+  }
+}
+
+export function recordMissingFeatureEvent(sourceOrigin?: string): void {
+  mlCounters.missingFeatureEvents++;
+  if (sourceOrigin) {
+    mlCounters.sourceCounts[sourceOrigin] = (mlCounters.sourceCounts[sourceOrigin] ?? 0) + 1;
+  }
+}
+
+export function recordUnsupportedInput(): void {
+  mlCounters.unsupportedInputs++;
+}
+
+export function recordNotApplicableOutcome(): void {
+  mlCounters.requests++;
+  mlCounters.notApplicable++;
+}
+
+export function getMlMonitoringStats() {
+  const n = anomalyScores.length;
+  const meanScore = n > 0 ? Math.round((anomalyScores.reduce((a, b) => a + b, 0) / n) * 10000) / 10000 : null;
+  return {
+    ...mlCounters,
+    scoreSampleCount: n,
+    meanAnomalyScore: meanScore,
+    note: "Runtime monitoring only; unlabelled traffic does not measure real-world accuracy.",
+  };
+}
+
 /** Test-only: clear session telemetry. */
 export function resetRuntimeMetricsForTests(): void {
   mlInferenceMs.length = 0;
   pipelineMs.length = 0;
+  anomalyScores.length = 0;
+  mlCounters.requests = 0;
+  mlCounters.success = 0;
+  mlCounters.failures = 0;
+  mlCounters.missingFeatureEvents = 0;
+  mlCounters.unsupportedInputs = 0;
+  mlCounters.sourceCounts = {};
 }

@@ -1,0 +1,333 @@
+{
+  "dataIntegrity": {
+    "splits": {
+      "train": {
+        "rows": 3835,
+        "expectedRows": 3835,
+        "sha256Match": true,
+        "duplicatesInSplit": 0
+      },
+      "val": {
+        "rows": 2400,
+        "expectedRows": 2400,
+        "sha256Match": true,
+        "duplicatesInSplit": 0
+      },
+      "test": {
+        "rows": 1248,
+        "expectedRows": 1248,
+        "sha256Match": true,
+        "duplicatesInSplit": 0
+      }
+    },
+    "leakage": {
+      "train_val_overlap": 0,
+      "train_test_overlap": 0,
+      "val_test_overlap": 0
+    }
+  },
+  "domainShift": {
+    "featureShift": {
+      "temperature": {
+        "origMean": 3.2271,
+        "origStd": 1.5497,
+        "origQ25_Med_Q75": [
+          2.51,
+          3.03,
+          3.53
+        ],
+        "noaaMean": 18.1143,
+        "noaaStd": 6.1176,
+        "noaaQ25_Med_Q75": [
+          11.7,
+          17.5,
+          24.0
+        ],
+        "ksStatistic": 0.9747,
+        "ksPValue": 0.0,
+        "wassersteinDistance": 14.8872,
+        "psi": 12.4296
+      },
+      "ph": {
+        "origMean": 7.9165,
+        "origStd": 0.2401,
+        "origQ25_Med_Q75": [
+          7.87,
+          7.95,
+          8.03
+        ],
+        "noaaMean": 7.8796,
+        "noaaStd": 0.1869,
+        "noaaQ25_Med_Q75": [
+          7.7,
+          7.9,
+          8.0
+        ],
+        "ksStatistic": 0.4053,
+        "ksPValue": 7.17e-321,
+        "wassersteinDistance": 0.1151,
+        "psi": 7.495
+      },
+      "salinity": {
+        "origMean": 34.5005,
+        "origStd": 0.2861,
+        "origQ25_Med_Q75": [
+          34.26,
+          34.5,
+          34.75
+        ],
+        "noaaMean": 29.3129,
+        "noaaStd": 4.128,
+        "noaaQ25_Med_Q75": [
+          26.7,
+          30.2,
+          30.8
+        ],
+        "ksStatistic": 0.8044,
+        "ksPValue": 0.0,
+        "wassersteinDistance": 5.2093,
+        "psi": 3.7195
+      },
+      "oxygen": {
+        "origMean": 4.9345,
+        "origStd": 0.7458,
+        "origQ25_Med_Q75": [
+          4.47,
+          4.99,
+          5.5
+        ],
+        "noaaMean": 6.9471,
+        "noaaStd": 1.3757,
+        "noaaQ25_Med_Q75": [
+          6.3,
+          7.1,
+          7.9
+        ],
+        "ksStatistic": 0.8205,
+        "ksPValue": 0.0,
+        "wassersteinDistance": 2.0191,
+        "psi": 3.0245
+      },
+      "turbidity": {
+        "origMean": 0.7797,
+        "origStd": 1.5504,
+        "origQ25_Med_Q75": [
+          0.32,
+          0.55,
+          0.79
+        ],
+        "noaaMean": 6.1417,
+        "noaaStd": 8.9493,
+        "noaaQ25_Med_Q75": [
+          3.0,
+          4.0,
+          7.0
+        ],
+        "ksStatistic": 0.969,
+        "ksPValue": 0.0,
+        "wassersteinDistance": 5.362,
+        "psi": 12.3306
+      }
+    },
+    "correlations": {
+      "origSynthetic": {
+        "temperature": {
+          "temperature": 1.0,
+          "ph": 0.0219,
+          "salinity": 0.0116,
+          "oxygen": 0.0257,
+          "turbidity": -0.0173
+        },
+        "ph": {
+          "temperature": 0.0219,
+          "ph": 1.0,
+          "salinity": -0.0022,
+          "oxygen": 0.5796,
+          "turbidity": -0.8502
+        },
+        "salinity": {
+          "temperature": 0.0116,
+          "ph": -0.0022,
+          "salinity": 1.0,
+          "oxygen": -0.0095,
+          "turbidity": 0.0132
+        },
+        "oxygen": {
+          "temperature": 0.0257,
+          "ph": 0.5796,
+          "salinity": -0.0095,
+          "oxygen": 1.0,
+          "turbidity": -0.5953
+        },
+        "turbidity": {
+          "temperature": -0.0173,
+          "ph": -0.8502,
+          "salinity": 0.0132,
+          "oxygen": -0.5953,
+          "turbidity": 1.0
+        }
+      },
+      "noaaObserved": {
+        "temperature": {
+          "temperature": 1.0,
+          "ph": 0.482,
+          "salinity": -0.5345,
+          "oxygen": -0.4083,
+          "turbidity": 0.2041
+        },
+        "ph": {
+          "temperature": 0.482,
+          "ph": 1.0,
+          "salinity": 0.1713,
+          "oxygen": 0.2741,
+          "turbidity": 0.283
+        },
+        "salinity": {
+          "temperature": -0.5345,
+          "ph": 0.1713,
+          "salinity": 1.0,
+          "oxygen": 0.2244,
+          "turbidity": 0.0976
+        },
+        "oxygen": {
+          "temperature": -0.4083,
+          "ph": 0.2741,
+          "salinity": 0.2244,
+          "oxygen": 1.0,
+          "turbidity": -0.0814
+        },
+        "turbidity": {
+          "temperature": 0.2041,
+          "ph": 0.283,
+          "salinity": 0.0976,
+          "oxygen": -0.0814,
+          "turbidity": 1.0
+        }
+      }
+    }
+  },
+  "speciesUncertainty": {
+    "mobilenetKnownSamples": {
+      "count": 33,
+      "note": "33 exported sample images \u2014 NOT independent held-out test data",
+      "maxProbMinMedMax": [
+        0.2101,
+        0.8518,
+        1.0
+      ],
+      "entropyMinMedMax": [
+        0.0,
+        0.1932,
+        0.7369
+      ],
+      "marginMinMedMax": [
+        0.0057,
+        0.7427,
+        1.0
+      ],
+      "latencyP50Ms": 25.69
+    },
+    "mobilenetSyntheticOod": [
+      {
+        "case": "solid_black",
+        "pred": "Sea Urchins",
+        "maxProb": 0.3464,
+        "margin": 0.2361,
+        "normEntropy": 0.7671
+      },
+      {
+        "case": "solid_blue",
+        "pred": "Sea Urchins",
+        "maxProb": 0.1823,
+        "margin": 0.052,
+        "normEntropy": 0.8884
+      },
+      {
+        "case": "random_noise",
+        "pred": "Jelly Fish",
+        "maxProb": 0.2946,
+        "margin": 0.0963,
+        "normEntropy": 0.7619
+      },
+      {
+        "case": "checkerboard",
+        "pred": "Seahorse",
+        "maxProb": 0.2702,
+        "margin": 0.0652,
+        "normEntropy": 0.7578
+      },
+      {
+        "case": "low_light_dark_noise",
+        "pred": "Jelly Fish",
+        "maxProb": 0.3167,
+        "margin": 0.2242,
+        "normEntropy": 0.8013
+      },
+      {
+        "case": "low_res_blur_gradient",
+        "pred": "Sea Urchins",
+        "maxProb": 0.1946,
+        "margin": 0.1074,
+        "normEntropy": 0.9115
+      }
+    ],
+    "rfFallbackKnownSamples": {
+      "count": 33,
+      "maxProbMinMedMax": [
+        0.0889,
+        0.1777,
+        0.479
+      ],
+      "entropyMinMedMax": [
+        0.6073,
+        0.8836,
+        0.9427
+      ],
+      "latencyP50Ms": 45.14
+    },
+    "rfFallbackSyntheticOod": [
+      {
+        "case": "solid_black",
+        "pred": "Squid",
+        "maxProb": 0.74,
+        "margin": 0.65,
+        "normEntropy": 0.311
+      },
+      {
+        "case": "solid_blue",
+        "pred": "Whale",
+        "maxProb": 0.4724,
+        "margin": 0.2576,
+        "normEntropy": 0.5606
+      },
+      {
+        "case": "random_noise",
+        "pred": "Crabs",
+        "maxProb": 0.4183,
+        "margin": 0.3155,
+        "normEntropy": 0.7071
+      },
+      {
+        "case": "checkerboard",
+        "pred": "Corals",
+        "maxProb": 0.0911,
+        "margin": 0.0105,
+        "normEntropy": 0.9584
+      },
+      {
+        "case": "low_light_dark_noise",
+        "pred": "Seahorse",
+        "maxProb": 0.341,
+        "margin": 0.1797,
+        "normEntropy": 0.709
+      },
+      {
+        "case": "low_res_blur_gradient",
+        "pred": "Lobster",
+        "maxProb": 0.14,
+        "margin": 0.0143,
+        "normEntropy": 0.8577
+      }
+    ]
+  }
+}

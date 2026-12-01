@@ -7,9 +7,14 @@ import { useAuthStore } from "@/store/useAuthStore";
 const STORAGE_KEY = "deepsea-profile";
 
 const DEFAULT_PROFILE: Profile = {
-  fullName: "DeepSea Admin",
-  email: "admin@deepsea.io",
-  organization: "DeepSea Research Lab",
+  // Neutral, non-identifying defaults. These were previously
+  // "DeepSea Admin" / "admin@deepsea.io" / "DeepSea Research Lab", which meant
+  // every visitor — signed in or not — was shown an administrator identity that
+  // no session had verified. Real values arrive from /api/settings once the
+  // authenticated session resolves.
+  fullName: "",
+  email: "",
+  organization: "",
   avatar: "",
 };
 

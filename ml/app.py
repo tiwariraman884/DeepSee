@@ -159,6 +159,10 @@ def predict(reading: SensorReading):
         "score": round(score, 4),
         "status": "success",
         "latency_ms": round((time.perf_counter() - t0) * 1000, 3),
+        "modelId": "isolation-forest-anomaly",
+        "modelVersion": "1.0.0",
+        "actualModel": "isolation_forest",
+        "fallback": False,
     }
 
 
@@ -168,12 +172,29 @@ def classify(req: ClassifyRequest):
     if _species["error"]:
         return JSONResponse(status_code=503, content={"status": "error", "message": _species["error"]})
 
-    from PIL import Image
+    from PIL import Image, UnidentifiedImageError
 
-    b64 = req.image_b64
+    b64 = (req.image_b64 or "").strip()
+    if not b64:
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Empty image payload"})
     if "," in b64:
         b64 = b64.split(",", 1)[1]
-    img = Image.open(io.BytesIO(base64.b64decode(b64)))
+
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except Exception:
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Invalid base64 image encoding"})
+
+    if len(raw) == 0 or len(raw) > 8 * 1024 * 1024:
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Image payload size out of bounds (1B-8MB)"})
+
+    try:
+        img = Image.open(io.BytesIO(raw))
+        img.load()
+        if img.width <= 0 or img.height <= 0 or img.width > 8192 or img.height > 8192:
+            return JSONResponse(status_code=400, content={"status": "error", "message": "Image dimensions out of bounds"})
+    except (UnidentifiedImageError, OSError, ValueError):
+        return JSONResponse(status_code=400, content={"status": "error", "message": "Unsupported or corrupt image format"})
 
     try:
         if _species["kind"] == "torch":
@@ -183,7 +204,16 @@ def classify(req: ClassifyRequest):
             with torch.no_grad():
                 probs = torch.softmax(_species["model"](tensor), dim=1)[0]
             idx = int(torch.argmax(probs))
-            return {"status": "success", "species": _species["classes"][idx], "confidence": float(probs[idx])}
+            return {
+                "status": "success",
+                "species": _species["classes"][idx],
+                "confidence": float(probs[idx]),
+                "modelId": "species-classifier-mobilenet",
+                "modelVersion": "1.0.0",
+                "actualModel": "mobilenet_v3_small",
+                "fallback": False,
+                "limitation": "Closed-set 23-class classifier; unknown-species OOD calibration unverified.",
+            }
 
         import numpy as np
 
@@ -195,9 +225,18 @@ def classify(req: ClassifyRequest):
         feats = np.concatenate([hist / (size[0] * size[1]), pixels]).reshape(1, -1)
         pred = _species["model"].predict(feats)[0]
         conf = float(np.max(_species["model"].predict_proba(feats)[0]))
-        return {"status": "success", "species": str(pred), "confidence": conf}
-    except Exception as exc:
-        return JSONResponse(status_code=500, content={"status": "error", "message": str(exc)})
+        return {
+            "status": "success",
+            "species": str(pred),
+            "confidence": conf,
+            "modelId": "species-classifier-rf-fallback",
+            "modelVersion": "1.0.0",
+            "actualModel": "random_forest_classifier",
+            "fallback": True,
+            "limitation": "Primary MobileNetV3-Small unavailable (PyTorch absent); Random Forest fallback active without OOD rejection.",
+        }
+    except Exception:
+        return JSONResponse(status_code=500, content={"status": "error", "message": "Species inference failed"})
 
 
 if __name__ == "__main__":

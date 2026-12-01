@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getDb } from "../db";
+import { dbQuery, parseJsonField } from "../db/adapter";
 import { execFile } from "child_process";
 import path from "path";
 import fs from "fs";
@@ -9,6 +9,7 @@ import { requireAuth } from "../lib/authMiddleware";
 import { validate } from "../lib/validate";
 import { speciesClassifySchema } from "../lib/validation";
 import { mlServiceEnabled, mlServicePost } from "../lib/mlService";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -39,43 +40,43 @@ function normalizeClass(raw: string, map: any): string {
   ) ?? raw.trim();
 }
 
-router.get("/", requireAuth, (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   const status = req.query.status as string;
   const region = req.query.region as string;
   const limit = Math.min(Number(req.query.limit) || 200, 1000);
 
   let query = `SELECT * FROM species WHERE 1=1`;
   const params: any[] = [];
+  let idx = 1;
 
   if (status && status !== "all") {
-    query += ` AND status = ?`;
+    query += ` AND status = $${idx++}`;
     params.push(status);
   }
   if (region && region !== "all") {
-    query += ` AND region = ?`;
+    query += ` AND region = $${idx++}`;
     params.push(region);
   }
 
-  query += ` ORDER BY name ASC LIMIT ?`;
+  query += ` ORDER BY name ASC LIMIT $${idx++}`;
   params.push(limit);
 
   try {
-    const db = getDb();
-    const rows = db.prepare(query).all(...params) as any[];
+    const rows = await dbQuery<any>(query, params);
     const mapped = rows.map(r => ({
       id: r.id, name: r.name, scientificName: r.scientific_name,
       status: r.status, category: r.category, conservation: r.conservation,
-      population: r.population_json ? JSON.parse(r.population_json) : [],
+      population: parseJsonField(r.population_json, []),
       populationTrend: r.population_trend, habitat: r.habitat,
       region: r.region, conservationProgress: r.conservation_progress,
       threatLevel: r.threat_level,
-      threats: r.threats_json ? JSON.parse(r.threats_json) : [],
+      threats: parseJsonField(r.threats_json, []),
       coordinates: { lat: r.lat, lng: r.lng },
       image: r.image
     }));
     return res.json({ species: mapped, total: mapped.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
@@ -90,7 +91,7 @@ router.post("/classify", requireAuth, validate(speciesClassifySchema), async (re
     return res.status(500).json({ error: "Classification failed", detail: String(err?.message || err) });
   }
 
-  return res.json(enrich(result));
+  return res.json(await enrich(result));
 });
 
 async function classifyImage(image_b64: string): Promise<any> {
@@ -135,7 +136,7 @@ function runOneShot(image_b64: string): Promise<any> {
   });
 }
 
-function enrich(result: any): any {
+async function enrich(result: any): Promise<any> {
   if (result?.status !== "success" || !result.species) return result;
 
   const map = getLabelMap();
@@ -153,11 +154,11 @@ function enrich(result: any): any {
   }
 
   try {
-    const db = getDb();
-    const placeholders = speciesIds.map(() => "?").join(",");
-    const rows = db
-      .prepare(`SELECT * FROM species WHERE id IN (${placeholders})`)
-      .all(...speciesIds) as any[];
+    const placeholders = speciesIds.map((_, i) => `$${i + 1}`).join(",");
+    const rows = await dbQuery<any>(
+      `SELECT * FROM species WHERE id IN (${placeholders})`,
+      speciesIds
+    );
     result.matches = rows.map((r) => ({
       id: r.id, name: r.name, scientificName: r.scientific_name,
       status: r.status, habitat: r.habitat, region: r.region, image: r.image,

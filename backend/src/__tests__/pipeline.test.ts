@@ -15,13 +15,15 @@ import sensorsRoutes from "../routes/sensors";
 import {
   initSensorPipeline,
   resetSensorPipelineForTests,
+  resetActiveInspectionGuard,
+  getDroneDispatcher,
   shutdownSensorPipelineForTests,
 } from "../lib/sensorPipeline";
 import { mlWorker } from "../lib/mlWorker";
 import { sseManager } from "../lib/sseManager";
 import { eventBus } from "../lib/eventBus";
 import { MIN_BATTERY_PCT } from "../lib/droneSelection";
-import { getDb } from "../db";
+import { dbExecute, dbQuery, dbQueryOne } from "../db/adapter";
 
 
 
@@ -100,30 +102,31 @@ describe("POST /api/sensors/predict", () => {
 
 describe("end-to-end: ingest → ML → alert → dispatch → inspection record", () => {
   it("persists an en_route inspection linked to a critical alert", async () => {
-    const db = getDb();
-
     // ── Deterministic fleet state ────────────────────────────────────────────
-    // Prior live sessions can leave every drone 'active', which suppresses
-    // dispatch; ensure idle + eligible battery before the run.
-    db.prepare("UPDATE drones SET status = 'idle', battery = MAX(battery, 90)").run();
-    // An anomaly-predict in an earlier test starts a mission whose guard would
-    // suppress this test's dispatch — release it deterministically.
-    // NOTE: the earlier /predict anomaly is processed asynchronously
-    // (SensorConsumer awaits the ML worker), so it can publish AFTER a reset.
-    // Settle first, then drain queued EventBus redeliveries and reset again,
-    // so this test's ingest is the next dispatch. Test-only; no prod change.
-    resetSensorPipelineForTests();
-    await new Promise((r) => setTimeout(r, 1000));
+    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    const dispatcher = getDroneDispatcher();
+    const inspectionCount = async () =>
+      Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections WHERE sensor_id = $1", ["sensor_001"]))?.c ?? 0);
+    const alertCount = async () =>
+      Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM alerts WHERE location = $1 AND message LIKE $2", ["Temp Station Alpha", "%[direct]%"]))?.c ?? 0);
+    let settledCount = -1;
+    for (let i = 0; i < 40; i++) {
+      resetActiveInspectionGuard();
+      const c1 = await inspectionCount();
+      await new Promise((r) => setTimeout(r, 200));
+      const c2 = await inspectionCount();
+      if (c1 === c2 && !dispatcher?.isInspectionActive()) {
+        settledCount = c2;
+        break;
+      }
+    }
     eventBus.clear();
     resetSensorPipelineForTests();
+    resetActiveInspectionGuard();
 
-    const before = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+    const before = settledCount >= 0 ? settledCount : await inspectionCount();
+    const alertsBefore = await alertCount();
 
-    // ── Trigger the REAL chain through sensor ingestion ───────────────────
-    // ingest → EventBus(sensor.reading) → mlWorker.predict → anomaly →
-    // alert INSERT + EventBus(ml.anomaly) → drone selection → inspection INSERT.
-    // sensor_001 / "Temp Station Alpha" is a known DB fixture, so the anomaly
-    // location is deterministic (unlike /predict which picks a random sensor).
     const ingestRes = await request(app).post("/api/sensors/ingest").send({
       sensorId: "sensor_001",
       sensorName: "Temp Station Alpha",
@@ -135,53 +138,54 @@ describe("end-to-end: ingest → ML → alert → dispatch → inspection record
     });
     expect(ingestRes.status).toBe(202);
 
-    // ── Robust wait: poll until a NEW inspection row appears ──────────────
-    // (first call may cold-start the Python ML worker, so budget generously)
     const deadline = Date.now() + 10_000;
     let after = before;
     let latest: any = null;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 200));
-      after = (db.prepare("SELECT COUNT(*) c FROM drone_inspections").get() as any).c;
+      after = await inspectionCount();
       if (after > before) {
-        latest = db.prepare(
-          "SELECT * FROM drone_inspections ORDER BY started_at DESC LIMIT 1"
-        ).get() as any;
-        break;
+        latest = await dbQueryOne<any>(
+          "SELECT * FROM drone_inspections WHERE sensor_id = $1 ORDER BY started_at DESC LIMIT 1",
+          ["sensor_001"]
+        );
+        if (latest) break;
       }
     }
-    expect(after).toBeGreaterThan(before); // fails with count if never created
+    if (!latest) {
+      console.error("DIAG-ROW", JSON.stringify({
+        before, after,
+        rows: await dbQuery("SELECT id, sensor_id, sensor_name, phase, started_at FROM drone_inspections"),
+        sensors: await dbQuery("SELECT id, name FROM sensors"),
+      }));
+    }
+    expect(after).toBeGreaterThan(before);
+    expect(latest).toBeTruthy();
 
-    // ── Inspection assertions (selection semantics, no name hardcoding) ───
     expect(latest.phase).toBe("en_route");
     expect(latest.drone_name).toBeTruthy();
     expect(latest.sensor_id).toBe("sensor_001");
     expect(latest.sensor_name).toBe("Temp Station Alpha");
     expect(latest.selection_reason).toContain("nearest eligible drone");
     expect(typeof latest.distance_km).toBe("number");
-    // NOTE: the nearest eligible drone may be co-located with the sensor
-    // (0 km is legitimate — see droneSelection distanceKm tests), so >= 0.
     expect(latest.distance_km).toBeGreaterThanOrEqual(0);
 
-    // The selected drone must satisfy the eligibility battery threshold.
-    const selectedDrone = db.prepare(
-      "SELECT battery, status FROM drones WHERE name = ?"
-    ).get(latest.drone_name) as any;
+    const selectedDrone = await dbQueryOne<any>(
+      "SELECT battery, status FROM drones WHERE name = $1",
+      [latest.drone_name]
+    );
     expect(selectedDrone).toBeTruthy();
     expect(selectedDrone.battery).toBeGreaterThanOrEqual(MIN_BATTERY_PCT);
 
-    // ── Alert assertions — resolve the alert the inspection is LINKED to, ────
-    // not "newest by timestamp" (a concurrently-running dev server shares this
-    // DB and can insert a newer alert for the same sensor between our ingest
-    // and the assertion). Production links the inspection to the alert it
-    // created, synchronously, so alert_id is deterministic here.
+    expect(await alertCount()).toBe(alertsBefore + 1);
     expect(latest.alert_id).toBeTruthy();
-    const alert = db.prepare(
-      "SELECT id, type, resolved, location, category FROM alerts WHERE id = ?"
-    ).get(latest.alert_id) as any;
+    const alert = await dbQueryOne<any>(
+      "SELECT id, type, resolved, location, category FROM alerts WHERE id = $1",
+      [latest.alert_id]
+    );
     expect(alert).toBeTruthy();
     expect(alert.type).toBe("critical");
-    expect(alert.resolved).toBe(0);
+    expect(Boolean(alert.resolved)).toBe(false);
     expect(alert.location).toBe("Temp Station Alpha");
     expect(alert.category).toBe("pollution");
   }, 20000);
