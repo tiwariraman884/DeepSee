@@ -11,8 +11,9 @@
  */
 import { eventBus, TOPICS } from "../eventBus";
 import { sseManager } from "../sseManager";
-import { getDb } from "../../db";
+import { dbExecute } from "../../db/adapter";
 import { analyseFrame, type AiDetection } from "../inspectionAI";
+import { normaliseConfidence } from "../confidence";
 import { analyzeFrameQuality } from "./quality";
 import { preprocessFrame, DEFAULT_PREPROCESS_OPTIONS } from "./preprocess";
 import { LocalVisionFrameStorage, type VisionFrameStorage } from "./storage";
@@ -307,16 +308,20 @@ export class VisionPipeline {
   }
 
   private persistFrameRow(frame: VisionFrame, status: VisionProcessingStatus): void {
-    try {
-      const db = getDb();
-      db.prepare(
-        `INSERT OR REPLACE INTO vision_frames
-           (id, inspection_id, source_type, source_device_id, camera_id,
-            sequence_number, captured_at, width, height, mime_type,
-            quality_status, brightness, sharpness, processing_status,
-            inference_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
+    void dbExecute(
+      `INSERT INTO vision_frames
+         (id, inspection_id, source_type, source_device_id, camera_id,
+          sequence_number, captured_at, width, height, mime_type,
+          quality_status, brightness, sharpness, processing_status,
+          inference_ms, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+       ON CONFLICT (id) DO UPDATE SET
+         processing_status = EXCLUDED.processing_status,
+         quality_status = EXCLUDED.quality_status,
+         brightness = EXCLUDED.brightness,
+         sharpness = EXCLUDED.sharpness,
+         inference_ms = EXCLUDED.inference_ms`,
+      [
         frame.frameId,
         frame.inspectionId,
         frame.sourceType,
@@ -332,9 +337,9 @@ export class VisionPipeline {
         frame.quality?.sharpness ?? null,
         status,
         frame.inferenceMs,
-        new Date().toISOString()
-      );
-    } catch { /* telemetry persistence is best-effort */ }
+        new Date().toISOString(),
+      ]
+    ).catch(() => { /* telemetry persistence is best-effort */ });
   }
 }
 
@@ -348,24 +353,24 @@ export interface VisionEvidenceInput {
   frame: VisionFrame;
 }
 
-/**
- * Persist AI-detection evidence linked to its frame (shared by the
- * inspection simulator and covered directly by tests). Keeps the exact
- * legacy evidence columns/SSE shapes, adding only frame provenance.
- * Returns the evidence id, or null when persistence failed.
- */
-export function persistVisionEvidence(input: VisionEvidenceInput): string | null {
+export async function persistVisionEvidence(input: VisionEvidenceInput): Promise<string | null> {
   const { inspectionId, droneId, detection, frame } = input;
   const capturedAt = new Date().toISOString();
   const evidenceId = `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   try {
-    getDb().prepare(
-      `INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      evidenceId, inspectionId, detection.kind, detection.label,
-      detection.confidence, detection.detail, capturedAt,
-      frame.frameId, frame.sourceType
+    await dbExecute(
+      `INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type, model_id, model_version, actual_model, model_fallback, limitation)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      [
+        evidenceId, inspectionId, detection.kind, detection.label,
+        normaliseConfidence(detection.confidence), detection.detail, capturedAt,
+        frame.frameId, frame.sourceType,
+        detection.modelId ?? null,
+        detection.modelVersion ?? null,
+        detection.actualModel ?? null,
+        detection.modelFallback ?? false,
+        detection.limitation ?? null,
+      ]
     );
   } catch {
     return null;
@@ -376,7 +381,10 @@ export function persistVisionEvidence(input: VisionEvidenceInput): string | null
   });
   sseManager.broadcast("evidence_captured", {
     inspectionId, droneId, kind: detection.kind, label: detection.label,
-    confidence: detection.confidence / 100, detail: detection.detail,
+    // Already a canonical fraction — the `/ 100` here was compensating for the
+    // old percent bug in inspectionAI, which meant the stored row and the SSE
+    // event disagreed with each other. Emit the same canonical value as the DB.
+    confidence: normaliseConfidence(detection.confidence), detail: detection.detail,
     simulation: true, capturedAt,
     frameId: frame.frameId, sourceType: frame.sourceType,
   });

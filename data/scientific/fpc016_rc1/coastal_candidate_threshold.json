@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0-coastal",
+  "threshold": -0.6665125846647815,
+  "features": [
+    "temperature",
+    "ph",
+    "salinity",
+    "oxygen",
+    "turbidity"
+  ]
+}

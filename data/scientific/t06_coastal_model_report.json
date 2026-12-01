@@ -1,0 +1,282 @@
+{
+  "selectedCandidate": {
+    "family": "IsolationForest",
+    "params": {
+      "n_estimators": 100,
+      "max_samples": 512,
+      "max_features": 0.8,
+      "contamination": 0.01
+    },
+    "threshold": -0.666513,
+    "trainMs": 125.23,
+    "valMetrics": {
+      "precision": 0.7814,
+      "recall": 0.715,
+      "f1": 0.7467,
+      "f2": 0.7274,
+      "fpr": 0.05,
+      "fnr": 0.285,
+      "tp": 429,
+      "tn": 2280,
+      "fp": 120,
+      "fn": 171
+    },
+    "artifactPath": "ml/coastal_anomaly_model.pkl",
+    "artifactBytes": 2173042,
+    "artifactSha256": "54b7742541556b32e7fc7ac49d5637f2ffc64e4f3f657e8d0cae9b6d9d930c8b",
+    "singleRowLatencyMs": {
+      "p50": 27.4,
+      "p95": 56.791
+    }
+  },
+  "topIfCandidates": [
+    {
+      "family": "IsolationForest",
+      "params": {
+        "n_estimators": 100,
+        "max_samples": 512,
+        "max_features": 0.8,
+        "contamination": 0.01
+      },
+      "threshold": -0.666513,
+      "trainMs": 125.23,
+      "valMetrics": {
+        "precision": 0.7814,
+        "recall": 0.715,
+        "f1": 0.7467,
+        "f2": 0.7274,
+        "fpr": 0.05,
+        "fnr": 0.285,
+        "tp": 429,
+        "tn": 2280,
+        "fp": 120,
+        "fn": 171
+      }
+    },
+    {
+      "family": "IsolationForest",
+      "params": {
+        "n_estimators": 100,
+        "max_samples": 512,
+        "max_features": 0.8,
+        "contamination": 0.03
+      },
+      "threshold": -0.666513,
+      "trainMs": 120.02,
+      "valMetrics": {
+        "precision": 0.7814,
+        "recall": 0.715,
+        "f1": 0.7467,
+        "f2": 0.7274,
+        "fpr": 0.05,
+        "fnr": 0.285,
+        "tp": 429,
+        "tn": 2280,
+        "fp": 120,
+        "fn": 171
+      }
+    },
+    {
+      "family": "IsolationForest",
+      "params": {
+        "n_estimators": 100,
+        "max_samples": 512,
+        "max_features": 0.8,
+        "contamination": 0.05
+      },
+      "threshold": -0.666513,
+      "trainMs": 118.95,
+      "valMetrics": {
+        "precision": 0.7814,
+        "recall": 0.715,
+        "f1": 0.7467,
+        "f2": 0.7274,
+        "fpr": 0.05,
+        "fnr": 0.285,
+        "tp": 429,
+        "tn": 2280,
+        "fp": 120,
+        "fn": 171
+      }
+    },
+    {
+      "family": "IsolationForest",
+      "params": {
+        "n_estimators": 200,
+        "max_samples": 512,
+        "max_features": 0.8,
+        "contamination": 0.01
+      },
+      "threshold": -0.667101,
+      "trainMs": 900.92,
+      "valMetrics": {
+        "precision": 0.7814,
+        "recall": 0.715,
+        "f1": 0.7467,
+        "f2": 0.7274,
+        "fpr": 0.05,
+        "fnr": 0.285,
+        "tp": 429,
+        "tn": 2280,
+        "fp": 120,
+        "fn": 171
+      }
+    },
+    {
+      "family": "IsolationForest",
+      "params": {
+        "n_estimators": 200,
+        "max_samples": 512,
+        "max_features": 0.8,
+        "contamination": 0.03
+      },
+      "threshold": -0.667101,
+      "trainMs": 789.71,
+      "valMetrics": {
+        "precision": 0.7814,
+        "recall": 0.715,
+        "f1": 0.7467,
+        "f2": 0.7274,
+        "fpr": 0.05,
+        "fnr": 0.285,
+        "tp": 429,
+        "tn": 2280,
+        "fp": 120,
+        "fn": 171
+      }
+    }
+  ],
+  "comparativeBaselines": [
+    {
+      "family": "RobustZScore",
+      "threshold": 6.25,
+      "trainMs": 12.97,
+      "valMetrics": {
+        "precision": 0.8151,
+        "recall": 0.5217,
+        "f1": 0.6362,
+        "f2": 0.5621,
+        "fpr": 0.0296,
+        "fnr": 0.4783,
+        "tp": 313,
+        "tn": 2329,
+        "fp": 71,
+        "fn": 287
+      }
+    },
+    {
+      "family": "LocalOutlierFactor",
+      "threshold": -6.9541,
+      "trainMs": 117.55,
+      "valMetrics": {
+        "precision": 0.8105,
+        "recall": 0.5133,
+        "f1": 0.6286,
+        "f2": 0.554,
+        "fpr": 0.03,
+        "fnr": 0.4867,
+        "tp": 308,
+        "tn": 2328,
+        "fp": 72,
+        "fn": 292
+      }
+    },
+    {
+      "family": "OneClassSVM",
+      "threshold": 2.0879,
+      "trainMs": 164.1,
+      "valMetrics": {
+        "precision": 0.8798,
+        "recall": 0.8783,
+        "f1": 0.8791,
+        "f2": 0.8786,
+        "fpr": 0.03,
+        "fnr": 0.1217,
+        "tp": 527,
+        "tn": 2328,
+        "fp": 72,
+        "fn": 73
+      }
+    }
+  ],
+  "frozenTestEvaluation": {
+    "originalModel": {
+      "precision": 0.2427,
+      "recall": 1.0,
+      "f1": 0.3906,
+      "f2": 0.6158,
+      "fpr": 1.0,
+      "fnr": 0.0,
+      "tp": 400,
+      "tn": 0,
+      "fp": 1248,
+      "fn": 0
+    },
+    "coastalCandidate": {
+      "precision": 0.9767,
+      "recall": 0.63,
+      "f1": 0.766,
+      "f2": 0.6781,
+      "fpr": 0.0048,
+      "fnr": 0.37,
+      "tp": 252,
+      "tn": 1242,
+      "fp": 6,
+      "fn": 148
+    }
+  },
+  "t05CoastalSyntheticBenchmark": {
+    "originalModel": {
+      "precision": 0.25,
+      "recall": 1.0,
+      "f1": 0.4,
+      "f2": 0.625,
+      "fpr": 1.0,
+      "fnr": 0.0,
+      "tp": 200,
+      "tn": 0,
+      "fp": 600,
+      "fn": 0
+    },
+    "coastalCandidate": {
+      "precision": 0.9221,
+      "recall": 0.71,
+      "f1": 0.8023,
+      "f2": 0.7442,
+      "fpr": 0.02,
+      "fnr": 0.29,
+      "tp": 142,
+      "tn": 588,
+      "fp": 12,
+      "fn": 58
+    }
+  },
+  "unlabelledObservedTestDistribution": {
+    "total": 1248,
+    "flaggedCount": 6,
+    "flaggedFraction": 0.0048,
+    "byStation": {
+      "apaebwq": {
+        "count": 480,
+        "flaggedCount": 0,
+        "flaggedFraction": 0.0,
+        "scoreMedian": -0.5213,
+        "scoreMin": -0.6307
+      },
+      "elksmwq": {
+        "count": 288,
+        "flaggedCount": 6,
+        "flaggedFraction": 0.0208,
+        "scoreMedian": -0.5746,
+        "scoreMin": -0.7246
+      },
+      "pdbbywq": {
+        "count": 480,
+        "flaggedCount": 0,
+        "flaggedFraction": 0.0,
+        "scoreMedian": -0.4907,
+        "scoreMin": -0.6486
+      }
+    }
+  }
+}

@@ -166,7 +166,7 @@ export function LiveCameraFeed() {
                   <Icon className="h-3 w-3 text-rose-300" aria-hidden="true" />
                   <span className="text-[9px] font-bold uppercase tracking-wide text-rose-200">{f.label}</span>
                 </div>
-                <div className="mt-0.5 text-[8px] text-rose-300/80">{Math.round(f.confidence * 100)}% confidence · sim</div>
+                <div className="mt-0.5 text-[8px] text-rose-300/80">{Math.round(f.confidence > 1 ? f.confidence : f.confidence * 100)}% confidence · sim</div>
               </div>
             </motion.div>
           );

@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: DeepSea Guardian
+    orgId: 1
+    folder: DeepSea
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

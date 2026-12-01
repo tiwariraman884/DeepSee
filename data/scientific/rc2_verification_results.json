@@ -1,0 +1,211 @@
+{
+  "environment": {
+    "backend": "http://127.0.0.1:5079",
+    "dataDir": ".data/rc2-verification (isolated; live .data/deepsea.db untouched)",
+    "driver": "sqlite",
+    "deviceAuthRequireSigned": "true",
+    "realLoginRoute": {
+      "status": 200,
+      "ok": true
+    }
+  },
+  "rc2a": {
+    "A1_authorisedSignedAnomaly": {
+      "status": 202,
+      "body": {
+        "status": "queued",
+        "message": "Sensor data queued for ML processing",
+        "sensorId": "esp32_rc2_station_a",
+        "source": "hardware",
+        "deviceId": "esp32_rc2_bound",
+        "readingId": "rc2a-auth-1796065931572",
+        "mlReady": true,
+        "missingFeatures": [],
+        "timestamp": "2026-11-30T19:12:11.603Z"
+      },
+      "persisted": {
+        "alerts": [
+          {
+            "id": "alert-1796065931813-ykdco",
+            "type": "critical",
+            "category": "pollution",
+            "location": "RC2 Bound Station A",
+            "timestamp": "2026-11-30T19:12:11.603Z"
+          },
+          {
+            "id": "alert-1796065931909-ukac7",
+            "type": "critical",
+            "category": "pollution",
+            "location": "RC2 Bound Station A",
+            "timestamp": "2026-11-30T19:12:11.603Z"
+          }
+        ],
+        "inspections": [],
+        "readings": [
+          {
+            "sensor_id": "esp32_rc2_station_a",
+            "recorded_at": "2026-11-30T19:12:11.603Z",
+            "source": "hardware"
+          }
+        ]
+      }
+    },
+    "A2_simulatedSignedAnomaly": {
+      "status": 202,
+      "body": {
+        "status": "queued",
+        "message": "Sensor data queued for ML processing",
+        "sensorId": "esp32_rc2_station_a",
+        "source": "hardware_test",
+        "deviceId": "esp32_rc2_bound",
+        "readingId": "rc2a-sim-1796065939639",
+        "mlReady": true,
+        "missingFeatures": [],
+        "timestamp": "2026-11-30T19:12:19.644Z"
+      },
+      "persisted": {
+        "alerts": [
+          {
+            "id": "alert-1796065939714-rk7b7",
+            "type": "critical",
+            "category": "pollution",
+            "location": "RC2 Bound Station A (simulated)",
+            "timestamp": "2026-11-30T19:12:19.644Z"
+          }
+        ],
+        "inspections": [],
+        "readings": [
+          {
+            "sensor_id": "esp32_rc2_station_a",
+            "recorded_at": "2026-11-30T19:12:19.644Z",
+            "source": "hardware_test"
+          }
+        ]
+      }
+    },
+    "A3_authorisedSignedBenignControl": {
+      "status": 202,
+      "body": {
+        "status": "queued",
+        "message": "Sensor data queued for ML processing",
+        "sensorId": "esp32_rc2_station_a",
+        "source": "hardware",
+        "deviceId": "esp32_rc2_bound",
+        "readingId": "rc2a-norm-1796065947663",
+        "mlReady": true,
+        "missingFeatures": [],
+        "timestamp": "2026-11-30T19:12:27.667Z"
+      },
+      "persisted": {
+        "alerts": [],
+        "inspections": [],
+        "readings": [
+          {
+            "sensor_id": "esp32_rc2_station_a",
+            "recorded_at": "2026-11-30T19:12:27.667Z",
+            "source": "hardware"
+          }
+        ]
+      }
+    }
+  },
+  "rc2b": {
+    "B1_signedSpoofRegisteredStation": {
+      "status": 403,
+      "body": {
+        "error": "Device not authorised for this sensor",
+        "code": "SENSOR_SCOPE_DENIED",
+        "deviceId": "esp32_rc2_bound"
+      }
+    },
+    "B2_signedSpoofUnregisteredStation": {
+      "status": 403,
+      "body": {
+        "error": "Device not authorised for this sensor",
+        "code": "SENSOR_SCOPE_DENIED",
+        "deviceId": "esp32_rc2_bound"
+      }
+    },
+    "B1_persistedMission": {
+      "alerts": [],
+      "inspections": [],
+      "readings": []
+    },
+    "B3_manualAuthenticatedRegisteredStation": {
+      "status": 202,
+      "body": {
+        "status": "queued",
+        "message": "Sensor data queued for ML processing",
+        "sensorId": "esp32_001",
+        "source": "manual",
+        "readingId": "rc2b-manual-1796065963751",
+        "mlReady": true,
+        "missingFeatures": [],
+        "timestamp": "2026-11-30T19:12:43.782Z"
+      },
+      "persisted": {
+        "alerts": [
+          {
+            "id": "alert-1796065963864-vy836",
+            "type": "critical",
+            "category": "pollution",
+            "location": "Manual Named Existing Station",
+            "timestamp": "2026-11-30T19:12:43.782Z"
+          }
+        ],
+        "inspections": [],
+        "readings": [
+          {
+            "sensor_id": "esp32_001",
+            "recorded_at": "2026-11-30T19:12:43.782Z",
+            "source": "manual"
+          }
+        ]
+      }
+    },
+    "B4_predictOperatorStationProbe": {
+      "status": 200,
+      "body": {
+        "isAnomaly": true,
+        "score": -0.7704,
+        "status": "success",
+        "latency_ms": 55.954,
+        "applicability": "APPLICABLE",
+        "domain": "deep_ocean",
+        "modelId": "isolation-forest-anomaly",
+        "modelVersion": "1.0.0",
+        "operational": false,
+        "screeningOnly": true
+      }
+    },
+    "B5_dataInformedScenarioPayload": {
+      "scenarioStepEmits": [
+        "stationId",
+        "sourceOrigin=SYNTHETIC"
+      ],
+      "seq_checked": true
+    }
+  },
+  "derivedSummary": {
+    "rc2a_authorisedMission": {
+      "alert": 2,
+      "inspection": 0
+    },
+    "rc2a_simulatedMission": {
+      "alert": 1,
+      "inspection": 0
+    },
+    "rc2a_benignControlMission": {
+      "alert": 0,
+      "inspection": 0
+    },
+    "rc2b_spoofedRegisteredPersistedMission": {
+      "alert": 0,
+      "inspection": 0
+    },
+    "rc2b_manualRegisteredPersistedMission": {
+      "alert": 1,
+      "inspection": 0
+    }
+  }
+}

@@ -4,10 +4,12 @@
  */
 import { eventBus, TOPICS, InspectionReadyEvent, InspectionCompletedEvent } from "../eventBus";
 import { sseManager } from "../sseManager";
-import { getDb } from "../../db";
+import { dbExecute, dbQueryOne } from "../../db/adapter";
 import { visionPipeline, persistVisionEvidence } from "../vision/pipeline";
 import { ensureVisionSource } from "../vision/runtime";
 import { VisionSourceType } from "../vision/types";
+import { normaliseConfidence } from "../confidence";
+import { transitionMissionState } from "../missionLifecycle";
 
 const THREAT_LIBRARY = [
   { kind: "oil_film", label: "Oil/Chemical Film", confidence: 0.91, detail: "Iridescent surface sheen consistent with hydrocarbon contamination" },
@@ -90,9 +92,9 @@ export class InspectionSimulator {
       timestamp: new Date().toISOString(),
     });
 
-    try {
-      getDb().prepare("UPDATE drone_inspections SET phase = 'arrived', progress = 100 WHERE id = ?").run(inspectionId);
-    } catch { /* ignore */ }
+    const transitionChain = transitionMissionState({ inspectionId, toState: "arrived", actorId: "system" }).catch(() => {
+      return dbExecute("UPDATE drone_inspections SET phase = 'arrived', progress = 100 WHERE id = $1", [inspectionId]).catch(() => {});
+    });
 
     // Generate findings
     const score = Math.abs(anomalyScore ?? 0.5);
@@ -103,9 +105,7 @@ export class InspectionSimulator {
     const emitProgress = (progress: number, label: string) => {
       const at = new Date().toISOString();
       sseManager.broadcast("inspection_progress", { inspectionId, droneId, progress, label, timestamp: at });
-      try {
-        getDb().prepare("UPDATE drone_inspections SET progress = ?, progress_label = ? WHERE id = ?").run(progress, label, inspectionId);
-      } catch { /* ignore */ }
+      void dbExecute("UPDATE drone_inspections SET progress = $1, progress_label = $2 WHERE id = $3", [progress, label, inspectionId]).catch(() => {});
     };
 
     const startedTs = new Date().toISOString();
@@ -118,9 +118,11 @@ export class InspectionSimulator {
     this.trackTimer(setTimeout(() => emitProgress(20, "Sonar sweep"), 1200));
     this.trackTimer(setTimeout(() => emitProgress(40, "Camera scan"), 2400));
 
-    try {
-      getDb().prepare("UPDATE drone_inspections SET phase = 'inspecting' WHERE id = ?").run(inspectionId);
-    } catch { /* ignore */ }
+    void transitionChain.then(() =>
+      transitionMissionState({ inspectionId, toState: "inspecting", actorId: "system" }).catch(() => {
+        void dbExecute("UPDATE drone_inspections SET phase = 'inspecting' WHERE id = $1", [inspectionId]).catch(() => {});
+      })
+    );
 
     // AI frame analysis — routed through the shared vision pipeline with a
     // SIMULATED source frame. Same random sample flow as before (behavior
@@ -133,12 +135,11 @@ export class InspectionSimulator {
     findings.forEach((finding, i) => {
       this.trackTimer(setTimeout(() => {
         const capturedAt = new Date().toISOString();
-        try {
-          getDb().prepare(
-            `INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(`ev-${Date.now()}`, inspectionId, finding.kind, finding.label, finding.confidence, finding.detail, capturedAt, null, VisionSourceType.SIMULATED);
-        } catch { /* ignore */ }
+        void dbExecute(
+          `INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at, frame_id, source_type)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [`ev-${Date.now()}-${i}`, inspectionId, finding.kind, finding.label, normaliseConfidence(finding.confidence), finding.detail, capturedAt, null, VisionSourceType.SIMULATED]
+        ).catch(() => {});
         sseManager.broadcast("inspection_finding", {
           inspectionId, droneId, droneName, ...finding, capturedAt,
         });
@@ -158,7 +159,7 @@ export class InspectionSimulator {
 
     const inspectDuration = findings.length * 3000 + 6000;
     this.trackTimer(setTimeout(() => {
-      this.completeInspection(inspectionId, droneId, droneName, sensorName, severity, summary, findings, params.targetLat, params.targetLng);
+      void this.completeInspection(inspectionId, droneId, droneName, sensorName, severity, summary, findings, params.targetLat, params.targetLng);
     }, inspectDuration));
 
     // Watchdog: if this inspection never reaches completion (crashed timers,
@@ -175,32 +176,36 @@ export class InspectionSimulator {
     }, Math.max(inspectDuration + 60_000, 120_000)));
   }
 
-  private completeInspection(
+  private async completeInspection(
     inspectionId: string, droneId: string, droneName: string,
     sensorName: string, severity: string, summary: string,
     findings: { kind: string; label: string; confidence: number; detail: string }[],
     targetLat: number, targetLng: number
-  ): void {
+  ): Promise<void> {
+    try {
+      await transitionMissionState({ inspectionId, toState: "complete", actorId: "system" });
+    } catch {
+      // Do not overwrite cancelled/failed missions or emit duplicate completion events.
+      return;
+    }
+
     const completedAt = new Date().toISOString();
     sseManager.broadcast("inspection_progress", { inspectionId, droneId, progress: 100, label: "Inspection complete", timestamp: completedAt });
 
     try {
-      getDb().prepare(
-        `UPDATE drone_inspections SET phase = 'complete', progress = 100, progress_label = 'Inspection complete', severity = ?, threat_json = ?, summary = ?, completed_at = ? WHERE id = ?`
-      ).run(severity, JSON.stringify(findings), summary, completedAt, inspectionId);
+      await dbExecute(
+        `UPDATE drone_inspections SET phase = 'complete', progress = 100, progress_label = 'Inspection complete', severity = $1, threat_json = $2::jsonb, summary = $3, completed_at = $4 WHERE id = $5`,
+        [severity, JSON.stringify(findings), summary, completedAt, inspectionId]
+      );
     } catch { /* ignore */ }
 
-    // Return the drone to its mission origin (base), NOT the sensor it just
-    // inspected. Leaving it on the target permanently relocated the fleet onto
-    // sensor coordinates, so every later dispatch to that sensor was 0 km and
-    // the map marker never moved. Origin is read from the inspection record
-    // (captured at dispatch time); when unavailable, the current row is kept.
     let returnLat = targetLat;
     let returnLng = targetLng;
     try {
-      const insp = getDb()
-        .prepare("SELECT origin_lat, origin_lng FROM drone_inspections WHERE id = ?")
-        .get(inspectionId) as { origin_lat: number; origin_lng: number } | undefined;
+      const insp = await dbQueryOne<{ origin_lat: number; origin_lng: number }>(
+        "SELECT origin_lat, origin_lng FROM drone_inspections WHERE id = $1",
+        [inspectionId]
+      );
       if (insp && Number.isFinite(insp.origin_lat) && Number.isFinite(insp.origin_lng)) {
         returnLat = insp.origin_lat;
         returnLng = insp.origin_lng;
@@ -208,22 +213,22 @@ export class InspectionSimulator {
     } catch { /* keep target as fallback */ }
 
     try {
-      getDb().prepare("UPDATE drones SET status = 'returning', lat = ?, lng = ?, last_update = ? WHERE id = ?")
-        .run(returnLat, returnLng, completedAt, droneId);
+      await dbExecute(
+        "UPDATE drones SET status = 'returning', lat = $1, lng = $2, last_update = $3 WHERE id = $4",
+        [returnLat, returnLng, completedAt, droneId]
+      );
     } catch { /* ignore */ }
 
-    // Live position for the map: drone heads back to base at mission end.
     sseManager.broadcast("drone_update", {
       id: droneId, name: droneName, lat: returnLat, lng: returnLng,
       status: "returning", inspectionId, phase: "returning", progress: 100,
     });
 
-    // Mark the drone idle at base once it has arrived home (short settle).
     this.trackTimer(setTimeout(() => {
-      try {
-        getDb().prepare("UPDATE drones SET status = 'idle', last_update = ? WHERE id = ?")
-          .run(new Date().toISOString(), droneId);
-      } catch { /* ignore */ }
+      void dbExecute("UPDATE drones SET status = 'idle', last_update = $1 WHERE id = $2", [
+        new Date().toISOString(),
+        droneId,
+      ]).catch(() => {});
       sseManager.broadcast("drone_update", {
         id: droneId, name: droneName, lat: returnLat, lng: returnLng,
         status: "idle", inspectionId, phase: "idle", progress: 100,

@@ -7,13 +7,14 @@
  * machine-readable error codes.
  */
 import { Router } from "express";
-import { getDb } from "../db";
+import { dbQuery, dbQueryOne } from "../db/adapter";
 import { requireAuth } from "../lib/authMiddleware";
 import { visionPipeline } from "../lib/vision/pipeline";
 import { ensureVisionSource, peekManagedSource, switchVisionSource } from "../lib/vision/runtime";
 import { VisionError } from "../lib/vision/types";
 import { LocalVisionFrameStorage } from "../lib/vision/storage";
 import { emptyRovTelemetry } from "../lib/vision/types";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
@@ -71,32 +72,35 @@ router.get("/status", requireAuth, async (_req, res) => {
   }
 });
 
-router.get("/frames", requireAuth, (req, res) => {
+router.get("/frames", requireAuth, async (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
   try {
-    const db = getDb();
-    const rows = db.prepare(
-      `SELECT * FROM vision_frames ORDER BY captured_at DESC LIMIT ?`
-    ).all(limit) as any[];
+    const rows = await dbQuery<any>(
+      `SELECT * FROM vision_frames ORDER BY captured_at DESC LIMIT $1`,
+      [limit]
+    );
     return res.json({ frames: rows.map(frameRowToJson), total: rows.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
-router.get("/frames/:frameId", requireAuth, (req, res) => {
+router.get("/frames/:frameId", requireAuth, async (req, res) => {
   const frameId = String(req.params.frameId ?? "");
   if (!FRAME_ID_RE.test(frameId)) {
     return res.status(400).json({ error: "Invalid frame ID." });
   }
   try {
-    const db = getDb();
-    const row = (db.prepare("SELECT * FROM vision_frames WHERE id = ?").get(frameId) as any)
-      ?? (db.prepare("SELECT * FROM vision_frames WHERE id LIKE ? ORDER BY captured_at DESC LIMIT 1").get(`%__${frameId}`) as any);
+    const row =
+      (await dbQueryOne<any>("SELECT * FROM vision_frames WHERE id = $1", [frameId])) ??
+      (await dbQueryOne<any>(
+        "SELECT * FROM vision_frames WHERE id LIKE $1 ORDER BY captured_at DESC LIMIT 1",
+        [`%__${frameId}`]
+      ));
     if (!row) return res.status(404).json({ error: "Frame not found." });
     return res.json({ frame: frameRowToJson(row) });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 

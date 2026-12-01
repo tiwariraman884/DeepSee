@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import { MotionConfig } from "framer-motion";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { ToastProvider } from "@/components/ui/Toast";
@@ -9,14 +8,6 @@ import { RegionProvider } from "@/lib/settings/region-context";
 import { ProfileProvider } from "@/lib/profile/store";
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-inter",
-  display: "swap",
-  adjustFontFallback: true,
-});
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://deepsea-guardian.example.org"),
@@ -61,12 +52,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${inter.variable}`} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://a.basemaps.cartocdn.com" crossOrigin="" />
         <link rel="preconnect" href="https://b.basemaps.cartocdn.com" crossOrigin="" />
         <link rel="preconnect" href="https://c.basemaps.cartocdn.com" crossOrigin="" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
       </head>
       <body className="min-h-screen bg-primary font-sans text-text-primary antialiased">
         <a href="#main-content" className="skip-link">

@@ -23,8 +23,15 @@ const clients = new Map<string, RateLimitEntry>();
 // exhausted it and /api/auth/me answered 429.
 let nextLimiterId = 0;
 
-// Clean up expired entries every minute
-setInterval(() => {
+// Clean up expired entries every minute.
+//
+// `unref()` is required, not cosmetic: this timer lives for the module's whole
+// lifetime and otherwise holds the event loop open. A Jest worker that imports
+// any route (all of them pull in the limiter via app.ts) then never exits on its
+// own and Jest reports "did not exit one second after the test run". In
+// production the HTTP server keeps the process alive regardless, so unref'ing
+// changes nothing there.
+const sweeper = setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of clients) {
     if (entry.resetAt < now) {
@@ -32,12 +39,19 @@ setInterval(() => {
     }
   }
 }, 60_000);
+sweeper.unref?.();
 
-export function rateLimit(maxRequests = 100, windowMs = 60_000, name?: string) {
+export function rateLimit(
+  maxRequests = 100,
+  windowMs = 60_000,
+  name?: string,
+  keyFn?: (req: Request) => string
+) {
   const namespace = process.env.RATE_LIMIT_NAMESPACE?.trim();
   const limiterId = namespace ? `${namespace}:${name ?? "api"}` : ++nextLimiterId;
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = `${limiterId}:${req.ip || req.socket.remoteAddress || "unknown"}`;
+    const identity = keyFn ? keyFn(req) : (req.ip || req.socket.remoteAddress || "unknown");
+    const key = `${limiterId}:${identity}`;
     const now = Date.now();
 
     let entry = clients.get(key);

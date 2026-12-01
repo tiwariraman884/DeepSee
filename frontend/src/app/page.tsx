@@ -96,9 +96,12 @@ export default function LandingPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
+      {/* The navbar is hoisted OUT of <main> so its <header> is a top-level
+          banner landmark. It stays absolutely positioned, so the visual layout
+          is unchanged. */}
       <Navbar />
 
-      <main id="main-content">
+      <main id="main-content" tabIndex={-1}>
       <section className="relative px-6 pb-20 pt-36">
         <div className="absolute inset-0 bg-radial-glow" />
         <div className="relative mx-auto max-w-7xl">

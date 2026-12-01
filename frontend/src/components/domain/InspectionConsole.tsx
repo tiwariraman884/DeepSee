@@ -173,7 +173,7 @@ export function InspectionConsole() {
               <div className="rounded-lg border border-violet-500/40 bg-violet-500/10 p-3">
                 <p className="text-sm font-semibold text-violet-200">{ai.label}</p>
                 <p className="mt-0.5 text-xs text-violet-300/80">
-                  Confidence: {ai.confidence}%
+                  AI species suggestion — unverified · Confidence: {ai.confidence}%
                   {ai.conservation && (
                     <> · Conservation: <span className="font-semibold capitalize">{ai.conservation}</span></>
                   )}
@@ -229,7 +229,9 @@ export function InspectionConsole() {
                       <span className="font-mono text-ocean-200/50">#{String(i + 1).padStart(2, "0")}</span> {f.label}
                     </p>
                     <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-cyan-300">
-                      {Math.round(f.confidence * 100)}%
+                      {/* Canonical fraction; `> 1` guard covers legacy percent
+                          rows already stored in the database. */}
+                      {Math.round(f.confidence > 1 ? f.confidence : f.confidence * 100)}%
                     </span>
                   </div>
                   <p className="mt-0.5 text-[10px] text-ocean-200/50">

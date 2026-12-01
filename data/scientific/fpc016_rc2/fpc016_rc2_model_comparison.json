@@ -1,0 +1,371 @@
+{
+  "generatedAt": "2026-11-30T20:20:01Z",
+  "scope": "FPC-016 RC2 \u2014 bounded anomaly model comparison",
+  "evaluationDatasets": {
+    "dev_val": {
+      "rows": 2877,
+      "stations": [
+        "cbvtcwq",
+        "elksmwq"
+      ]
+    },
+    "dev_test": {
+      "rows": 1391,
+      "stations": [
+        "sapdcwq"
+      ]
+    },
+    "eval_holdout": {
+      "rows": 2874,
+      "stations": [
+        "grblrwq"
+      ]
+    },
+    "synthetic_anomalies": {
+      "rows": 300,
+      "provenance": "synthetic_injected_coastal_fpc016rc1_seed20261130"
+    }
+  },
+  "candidates": [
+    {
+      "candidate": "baseline_coastal",
+      "description": "Existing production coastal IsolationForest (apaebwq+pdbbywq+elksmwq, 3835 rows)",
+      "trainingRows": 3835,
+      "threshold": -0.6665125846647815,
+      "metrics_dev_val": {
+        "tp": 233,
+        "fp": 1525,
+        "tn": 1352,
+        "fn": 67,
+        "precision": 0.1325,
+        "recall": 0.7767,
+        "f1": 0.2264,
+        "f2": 0.3938,
+        "fpr": 0.5301,
+        "fnr": 0.2233
+      },
+      "metrics_dev_test": {
+        "tp": 233,
+        "fp": 740,
+        "tn": 651,
+        "fn": 67,
+        "precision": 0.2395,
+        "recall": 0.7767,
+        "f1": 0.3661,
+        "f2": 0.5361,
+        "fpr": 0.532,
+        "fnr": 0.2233
+      },
+      "metrics_holdout": {
+        "tp": 233,
+        "fp": 1,
+        "tn": 2873,
+        "fn": 67,
+        "precision": 0.9957,
+        "recall": 0.7767,
+        "f1": 0.8727,
+        "f2": 0.8124,
+        "fpr": 0.0003,
+        "fnr": 0.2233
+      },
+      "latency_ms_median": 13.1039,
+      "stationApplicabilityCoverage": {
+        "val_applicable_rows": 1440,
+        "val_total": 2877,
+        "test_applicable_rows": 0,
+        "test_total": 1391,
+        "hold_applicable_rows": 0,
+        "hold_total": 2874,
+        "note": "Existing guard only accepts apaebwq/elksmwq/pdbbywq \u2014 all 4 new stations would be rejected"
+      }
+    },
+    {
+      "candidate": "unified_iforest",
+      "description": "Unified IsolationForest on 6-station expanded dev_train (5274 rows, 4 salinity regimes)",
+      "trainingRows": 5274,
+      "trainingTimeSec": 0.62,
+      "threshold": -0.7124894851024915,
+      "calibration": {
+        "fpr": 0.02015988877302746,
+        "recall_synth": 0.6
+      },
+      "metrics_dev_val": {
+        "tp": 180,
+        "fp": 58,
+        "tn": 2819,
+        "fn": 120,
+        "precision": 0.7563,
+        "recall": 0.6,
+        "f1": 0.6691,
+        "f2": 0.6259,
+        "fpr": 0.0202,
+        "fnr": 0.4
+      },
+      "metrics_dev_test": {
+        "tp": 180,
+        "fp": 11,
+        "tn": 1380,
+        "fn": 120,
+        "precision": 0.9424,
+        "recall": 0.6,
+        "f1": 0.7332,
+        "f2": 0.647,
+        "fpr": 0.0079,
+        "fnr": 0.4
+      },
+      "metrics_holdout": {
+        "tp": 180,
+        "fp": 0,
+        "tn": 2874,
+        "fn": 120,
+        "precision": 1.0,
+        "recall": 0.6,
+        "f1": 0.75,
+        "f2": 0.6522,
+        "fpr": 0.0,
+        "fnr": 0.4
+      },
+      "latency_ms_median": 23.5083,
+      "stationCoverage": [
+        "apaebwq",
+        "hudtswq",
+        "pdbbywq"
+      ]
+    },
+    {
+      "candidate": "regime_iforest",
+      "description": "Per-regime IsolationForest (euhaline/mesohaline/polyhaline) + unified fallback for freshwater",
+      "regimeModels": {
+        "euhaline": {
+          "status": "trained",
+          "rows": 1913,
+          "threshold": -0.7094759695507797
+        },
+        "mesohaline": {
+          "status": "skipped",
+          "rows": 6
+        },
+        "polyhaline": {
+          "status": "trained",
+          "rows": 1916,
+          "threshold": -0.7066683785464342
+        }
+      },
+      "metrics_dev_val": {
+        "tp": 172,
+        "fp": 486,
+        "tn": 2391,
+        "fn": 128,
+        "precision": 0.2614,
+        "recall": 0.5733,
+        "f1": 0.3591,
+        "f2": 0.4629,
+        "fpr": 0.1689,
+        "fnr": 0.4267
+      },
+      "metrics_dev_test": {
+        "tp": 172,
+        "fp": 27,
+        "tn": 1364,
+        "fn": 128,
+        "precision": 0.8643,
+        "recall": 0.5733,
+        "f1": 0.6894,
+        "f2": 0.6147,
+        "fpr": 0.0194,
+        "fnr": 0.4267
+      },
+      "metrics_holdout": {
+        "tp": 172,
+        "fp": 0,
+        "tn": 2874,
+        "fn": 128,
+        "precision": 1.0,
+        "recall": 0.5733,
+        "f1": 0.7288,
+        "f2": 0.6268,
+        "fpr": 0.0,
+        "fnr": 0.4267
+      },
+      "latency_ms_median": 0.2457
+    },
+    {
+      "candidate": "ocsvm",
+      "description": "One-Class SVM (RBF, nu=0.04, 500-row subsample)",
+      "trainingRows": 500,
+      "trainingTimeSec": 0.0,
+      "threshold": 4.5787855616269613e-14,
+      "calibration": {
+        "fpr": 0.03962460896767466,
+        "recall_synth": 0.6233333333333333
+      },
+      "metrics_dev_val": {
+        "tp": 187,
+        "fp": 114,
+        "tn": 2763,
+        "fn": 113,
+        "precision": 0.6213,
+        "recall": 0.6233,
+        "f1": 0.6223,
+        "f2": 0.6229,
+        "fpr": 0.0396,
+        "fnr": 0.3767
+      },
+      "metrics_dev_test": {
+        "tp": 187,
+        "fp": 1,
+        "tn": 1390,
+        "fn": 113,
+        "precision": 0.9947,
+        "recall": 0.6233,
+        "f1": 0.7664,
+        "f2": 0.6736,
+        "fpr": 0.0007,
+        "fnr": 0.3767
+      },
+      "metrics_holdout": {
+        "tp": 187,
+        "fp": 0,
+        "tn": 2874,
+        "fn": 113,
+        "precision": 1.0,
+        "recall": 0.6233,
+        "f1": 0.768,
+        "f2": 0.6741,
+        "fpr": 0.0,
+        "fnr": 0.3767
+      },
+      "latency_ms_median": 1.823
+    },
+    {
+      "candidate": "station_baseline",
+      "description": "Per-station EmpiricalCovariance Mahalanobis (n>=100 stations); unified fallback",
+      "stationsWithModel": [
+        "apaebwq",
+        "hudtswq",
+        "pdbbywq"
+      ],
+      "metrics_dev_val": {
+        "tp": 298,
+        "fp": 58,
+        "tn": 2819,
+        "fn": 2,
+        "precision": 0.8371,
+        "recall": 0.9933,
+        "f1": 0.9085,
+        "f2": 0.9576,
+        "fpr": 0.0202,
+        "fnr": 0.0067
+      },
+      "metrics_dev_test": {
+        "tp": 298,
+        "fp": 11,
+        "tn": 1380,
+        "fn": 2,
+        "precision": 0.9644,
+        "recall": 0.9933,
+        "f1": 0.9787,
+        "f2": 0.9874,
+        "fpr": 0.0079,
+        "fnr": 0.0067
+      },
+      "metrics_holdout": {
+        "tp": 298,
+        "fp": 0,
+        "tn": 2874,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.9933,
+        "f1": 0.9967,
+        "f2": 0.9947,
+        "fpr": 0.0,
+        "fnr": 0.0067
+      },
+      "latency_ms_median": 58.5032
+    }
+  ],
+  "compositeF2Scores": {
+    "baseline_coastal": 0.5621,
+    "unified_iforest": 0.6401,
+    "regime_iforest": 0.5576,
+    "ocsvm": 0.6535,
+    "station_baseline": 0.9777
+  },
+  "selectionDecision": {
+    "selectedCandidate": "ocsvm",
+    "reason": "ocsvm selected: composite F2 0.6535 vs baseline 0.5621 (+16.3%); val recall=0.6233; val FPR=0.0396 vs baseline 0.5301",
+    "relativeF2Improvement_pct": 16.26,
+    "productionModelUnchanged": true,
+    "candidateArtifactPath": "C:\\Users\\Lenovo\\Desktop\\DeepSea\\ml\\rc2_candidate_coastal_model.pkl",
+    "note": "rc2_candidate_coastal_model.pkl is CANDIDATE only. ml/coastal_anomaly_model.pkl NOT modified. Operator approval required before promoting.",
+    "station_baseline_analysis": {
+      "disqualified": true,
+      "reason": "station_baseline synthetics routing circularity: 254/300 synthetic anomalies are routed to the same station model they were perturbed from (apaebwq/pdbbywq/hudtswq), inflating recall to 99.3%. Val FPR is identical to unified_iforest (both 2.0%) because val stations cbvtcwq+elksmwq have no station model and fall through to the unified fallback. The apparent 97.8% F2 does not reflect genuine station-independent detection capability."
+    }
+  },
+  "stationLevelGeneralization": {
+    "baseline_coastal": [
+      {
+        "stationCode": "cbvtcwq",
+        "rows": 1437,
+        "fpr_observed_only": 0.9777
+      },
+      {
+        "stationCode": "elksmwq",
+        "rows": 1440,
+        "fpr_observed_only": 0.0833
+      },
+      {
+        "stationCode": "grblrwq",
+        "rows": 2874,
+        "fpr_observed_only": 0.0003
+      },
+      {
+        "stationCode": "sapdcwq",
+        "rows": 1391,
+        "fpr_observed_only": 0.532
+      }
+    ],
+    "unified_iforest": [
+      {
+        "stationCode": "cbvtcwq",
+        "rows": 1437,
+        "fpr_observed_only": 0.0376
+      },
+      {
+        "stationCode": "elksmwq",
+        "rows": 1440,
+        "fpr_observed_only": 0.0028
+      },
+      {
+        "stationCode": "grblrwq",
+        "rows": 2874,
+        "fpr_observed_only": 0.0
+      },
+      {
+        "stationCode": "sapdcwq",
+        "rows": 1391,
+        "fpr_observed_only": 0.0079
+      }
+    ]
+  },
+  "safetyGuards": {
+    "usgsObservationsExcluded": true,
+    "holdoutNeverUsedForThresholdTuning": true,
+    "syntheticKeptSeparateFromObserved": true,
+    "productionModelPreserved": true
+  },
+  "limitations": [
+    "Synthetic anomaly recall does not establish real-world pollution detection accuracy.",
+    "Unlabelled observed data assumed low contamination (NOAA NERRS QC-passed); true FPR on real anomalous events unknown.",
+    "Only October 2025 data; seasonal generalization not verified.",
+    "USGS observations (freshwater, high turbidity) remain diagnostic-only.",
+    "OCSVM trained on 500-row subsample; full-dataset OCSVM infeasible without GPU/kernel approximation.",
+    "station_baseline high recall is inflated by routing circularity (see selectionDecision.station_baseline_analysis).",
+    "Baseline coastal val FPR=53% on new stations is caused by the existing station applicability guard rejecting new stations; without the guard it would process all observations through the same trained model."
+  ],
+  "preserved": {
+    "productionModelSha256": "54b7742541556b32e7fc7ac49d5637f2ffc64e4f3f657e8d0cae9b6d9d930c8b",
+    "productionModelPath": "ml/coastal_anomaly_model.pkl"
+  }
+}

@@ -1,0 +1,13 @@
+# CI/CD Pipeline Guide (`FPC-040`)
+
+- **CI ([.github/workflows/ci.yml](file:///c:/Users/Lenovo/Desktop/DeepSea/.github/workflows/ci.yml)):** Triggers on `push` (`main`, `develop`) and `pull_request` (`main`) with `permissions: contents: read`. Runs PostgreSQL 16 backend `tsc --noEmit` + Jest regression, Node 22 frontend `tsc` + `npm run lint` (`eslint .`) + `npm test` + `next build`, Python ML syntax + `test_http.py`, Vercel config check, `secret-scan.js --working-tree` + Gitleaks, Docker builds, and `workflow_dispatch` production approval gate.
+- **Controlled CD ([.github/workflows/cd.yml](file:///c:/Users/Lenovo/Desktop/DeepSea/.github/workflows/cd.yml)):** Manual `workflow_dispatch` only (`target_ref`, `target_environment`: `staging|production`, `dry_run` default `true`). Builds `${{ github.sha }}` images, runs Trivy `0.76.2`, generates SPDX SBOMs + `release-manifest.json` artifacts, and gates `deploy` on GitHub Environment approval + `!inputs.dry_run && vars.CD_DEPLOY_ENABLED == 'true'` with post-deploy `/api/ready` check.
+- **Local Verification:** Both YAML files validated (`CI_CD_YAML_VALID`), `ci.yml` updated for Node 22 / `npm run lint`, and `secret-scan.js` / `docker compose config` passed locally.
+- **Status:** `FPC-040` remains **`OPEN` (`OPERATOR_DEPENDENT`)** until sanitized history (`FPC-002`/`FPC-003`) is pushed and GitHub-hosted runner execution is verified.
+
+## RFPC-B Hosted CI/CD Verification & Defect Fix (`2026-11-30`)
+
+- **Confirmed Defect Fixed (`ml/main.py`):** `.github/workflows/ci.yml` (`ml` job) runs `python -m unittest discover -s ml -p 'test_http.py' -v`, which failed (`ML_HTTP_EXIT=1`, `2` errors) because `ml/main.py` still unpacked `anomaly_model()` and `classifier.predict()` as 2-tuples instead of 3-tuples. Fixed in `ml/main.py` (`ML_HTTP_EXIT=0`, `6/6` tests passing in `2.588s`).
+- **Local Validation:** `CI_CD_YAML_OK` (`ci.yml` + `cd.yml`), `VERCEL_CFG_EXIT=0` (`scripts/validate-vercel-services.mjs`), `PY_COMPILE_EXIT=0`.
+- **Compiled JS Feasibility Check:** `cd backend && npx tsc --noEmit false --outDir <scratch>` exited `0` (`BE_EMIT_EXIT=0`), confirming compiled CommonJS execution (removing runtime `tsx` / remaining 2 Node HIGH CVEs) is feasible without architectural changes (requires excluding `*.test.ts` in a build tsconfig).
+- **Hosted Execution & Dry-Run Gate (`FPC-040`):** Hosted GitHub Actions execution remains **`OPEN` (`OPERATOR_DEPENDENT`)** until sanitized `fix/critical-stabilization` is pushed (`FPC-002`/`FPC-003`). Verify `ci.yml` on PR to `main`, then run `cd.yml` via `workflow_dispatch` with `dry_run=true` and `CD_DEPLOY_ENABLED` unset/false before any deployment approval.

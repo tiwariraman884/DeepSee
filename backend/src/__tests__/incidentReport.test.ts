@@ -16,7 +16,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 
 import reportsRoutes from "../routes/reports";
-import { getDb } from "../db";
+import { dbExecute, dbQueryOne } from "../db/adapter";
 
 const app = express();
 app.use(express.json());
@@ -30,31 +30,35 @@ const FIX = {
   incompleteId: "insp-ir-002",
 };
 
-function seedFixtures(): void {
-  const db = getDb();
+async function seedFixtures(): Promise<void> {
   const now = Date.now();
   const iso = (ms: number) => new Date(ms).toISOString();
   const started = iso(now - 60_000);
   const detected = iso(now - 55_000);
   const completed = iso(now);
 
-  db.prepare(
-    `INSERT OR REPLACE INTO sensors (id, name, type, lat, lng, online, status, updated_at, last_reading_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(FIX.sensorId, "Incident Test Station", "temperature", 6.9, 73.1, 1, "online", detected, "{}");
+  await dbExecute(
+    `INSERT INTO sensors (id, name, type, lat, lng, online, status, updated_at, last_reading_json)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, updated_at = EXCLUDED.updated_at`,
+    [FIX.sensorId, "Incident Test Station", "temperature", 6.9, 73.1, true, "online", detected, "{}"]
+  );
 
-  db.prepare(
-    `INSERT OR REPLACE INTO sensor_readings (sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at, source, device_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(FIX.sensorId, 5.8, 3.1, 34.5, 1.5, 18.0, detected, "manual", null);
+  await dbExecute(
+    `INSERT INTO sensor_readings (sensor_id, ph, temp, salinity, oxygen, turbidity, recorded_at, source, device_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [FIX.sensorId, 5.8, 3.1, 34.5, 1.5, 18.0, detected, "manual", null]
+  );
 
-  db.prepare(
-    `INSERT OR REPLACE INTO alerts (id, type, message, location, timestamp, read, resolved, category)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    FIX.alertId, "critical",
-    "AI Anomaly Detected — pH 5.80, Turbidity 18.0 NTU",
-    "Incident Test Station", detected, 0, 0, "pollution"
+  await dbExecute(
+    `INSERT INTO alerts (id, type, message, location, timestamp, read, resolved, category)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      FIX.alertId, "critical",
+      "AI Anomaly Detected — pH 5.80, Turbidity 18.0 NTU",
+      "Incident Test Station", detected, false, false, "pollution",
+    ]
   );
 
   const threatJson = JSON.stringify([
@@ -62,65 +66,70 @@ function seedFixtures(): void {
     { kind: "marine_species", label: "Otter", confidence: 97.7, detail: "Resident classifier detection" },
   ]);
 
-  db.prepare(
-    `INSERT OR REPLACE INTO drone_inspections
+  await dbExecute(
+    `INSERT INTO drone_inspections
        (id, drone_id, drone_name, alert_id, sensor_id, sensor_name, phase,
         eta_seconds, progress, target_lat, target_lng, origin_lat, origin_lng,
         route_json, severity, threat_json, summary, started_at, completed_at,
         selection_reason, distance_km)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    FIX.inspectionId, "drone_ir_01", "TestDrone-01", FIX.alertId, FIX.sensorId,
-    "Incident Test Station", "complete",
-    45, 100, 6.9, 73.1, 6.8, 73.0, "[]",
-    "critical", threatJson,
-    "2 threats identified at Incident Test Station: Oil/Chemical Film, Otter. ML anomaly score 0.770 — severity classified as critical.",
-    started, completed,
-    "nearest eligible drone (test)", 12.5
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      FIX.inspectionId, "drone_ir_01", "TestDrone-01", FIX.alertId, FIX.sensorId,
+      "Incident Test Station", "complete",
+      45, 100, 6.9, 73.1, 6.8, 73.0, "[]",
+      "critical", threatJson,
+      "2 threats identified at Incident Test Station: Oil/Chemical Film, Otter. ML anomaly score 0.770 — severity classified as critical.",
+      started, completed,
+      "nearest eligible drone (test)", 12.5,
+    ]
   );
 
-  db.prepare(
-    `INSERT OR REPLACE INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run("ev-ir-001", FIX.inspectionId, "oil_film", "Oil/Chemical Film", 0.91, "Sheen consistent with hydrocarbons", iso(now - 30_000));
-  db.prepare(
-    `INSERT OR REPLACE INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run("ev-ir-002", FIX.inspectionId, "marine_species", "Otter", 97.7, "Resident classifier detection", iso(now - 20_000));
+  await dbExecute(
+    `INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
+    ["ev-ir-001", FIX.inspectionId, "oil_film", "Oil/Chemical Film", 0.91, "Sheen consistent with hydrocarbons", iso(now - 30_000)]
+  );
+  await dbExecute(
+    `INSERT INTO inspection_evidence (id, inspection_id, kind, label, confidence, detail, captured_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
+    ["ev-ir-002", FIX.inspectionId, "marine_species", "Otter", 97.7, "Resident classifier detection", iso(now - 20_000)]
+  );
 
   // Incomplete fixture for the 409 case.
-  db.prepare(
-    `INSERT OR REPLACE INTO drone_inspections
+  await dbExecute(
+    `INSERT INTO drone_inspections
        (id, drone_id, drone_name, sensor_id, sensor_name, phase,
         eta_seconds, progress, target_lat, target_lng, origin_lat, origin_lng,
         route_json, started_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    FIX.incompleteId, "drone_ir_01", "TestDrone-01", FIX.sensorId,
-    "Incident Test Station", "en_route",
-    45, 10, 6.9, 73.1, 6.8, 73.0, "[]", iso(now - 10_000)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      FIX.incompleteId, "drone_ir_01", "TestDrone-01", FIX.sensorId,
+      "Incident Test Station", "en_route",
+      45, 10, 6.9, 73.1, 6.8, 73.0, "[]", iso(now - 10_000),
+    ]
   );
 }
 
-function removeFixtures(): void {
-  const db = getDb();
+async function removeFixtures(): Promise<void> {
   try {
-    db.prepare("DELETE FROM incident_reports WHERE inspection_id IN (?, ?)").run(FIX.inspectionId, FIX.incompleteId);
-    db.prepare("DELETE FROM inspection_evidence WHERE inspection_id IN (?, ?)").run(FIX.inspectionId, FIX.incompleteId);
-    db.prepare("DELETE FROM drone_inspections WHERE id IN (?, ?)").run(FIX.inspectionId, FIX.incompleteId);
-    db.prepare("DELETE FROM alerts WHERE id = ?").run(FIX.alertId);
-    db.prepare("DELETE FROM sensor_readings WHERE sensor_id = ?").run(FIX.sensorId);
-    db.prepare("DELETE FROM sensors WHERE id = ?").run(FIX.sensorId);
+    await dbExecute("DELETE FROM incident_reports WHERE inspection_id IN ($1, $2)", [FIX.inspectionId, FIX.incompleteId]);
+    await dbExecute("DELETE FROM inspection_evidence WHERE inspection_id IN ($1, $2)", [FIX.inspectionId, FIX.incompleteId]);
+    await dbExecute("DELETE FROM drone_inspections WHERE id IN ($1, $2)", [FIX.inspectionId, FIX.incompleteId]);
+    await dbExecute("DELETE FROM alerts WHERE id = $1", [FIX.alertId]);
+    await dbExecute("DELETE FROM sensor_readings WHERE sensor_id = $1", [FIX.sensorId]);
+    await dbExecute("DELETE FROM sensors WHERE id = $1", [FIX.sensorId]);
   } catch { /* best-effort test cleanup */ }
 }
 
-beforeAll(() => {
-  removeFixtures();
-  seedFixtures();
+beforeAll(async () => {
+  await removeFixtures();
+  await seedFixtures();
 });
 
-afterAll(() => {
-  removeFixtures();
+afterAll(async () => {
+  await removeFixtures();
 });
 
 describe("GET /api/reports/incidents/:inspectionId", () => {
@@ -192,7 +201,6 @@ describe("GET /api/reports/incidents/:inspectionId", () => {
   });
 
   it("E. repeat generation returns the same snapshot without duplicates", async () => {
-    const db = getDb();
     const first = await request(app).get(`/api/reports/incidents/${FIX.inspectionId}`);
     expect(first.status).toBe(200);
     const second = await request(app).get(`/api/reports/incidents/${FIX.inspectionId}`);
@@ -200,10 +208,11 @@ describe("GET /api/reports/incidents/:inspectionId", () => {
     expect(second.body.report.reportId).toBe(first.body.report.reportId);
     expect(second.body.report.generatedAt).toBe(first.body.report.generatedAt);
 
-    const count = (db.prepare(
-      "SELECT COUNT(*) c FROM incident_reports WHERE inspection_id = ?"
-    ).get(FIX.inspectionId) as any).c;
-    expect(count).toBe(1);
+    const row = await dbQueryOne<any>(
+      "SELECT COUNT(*) AS c FROM incident_reports WHERE inspection_id = $1",
+      [FIX.inspectionId]
+    );
+    expect(Number(row.c)).toBe(1);
   });
 
   it("F. rejects unauthenticated requests", async () => {
