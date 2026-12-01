@@ -1,0 +1,7 @@
+# DeepSea Guardian — Scientifically Informed Simulation Report
+
+- **Implementation:** [scenarioEngine.ts](file:///c:/Users/Lenovo/Desktop/DeepSea/backend/src/lib/simulation/scenarioEngine.ts) (`DATA_INFORMED_STATION_BASELINES` + `generateDataInformedScenarioSteps`) and `POST /api/datasets/scenarios/:id/preview` (`mode: "data_informed"`) in [datasets.ts](file:///c:/Users/Lenovo/Desktop/DeepSea/backend/src/routes/datasets.ts).
+- **Source Baseline:** Derived from observed NOAA NERRS SWMP `2025-10` Q25–Q75 empirical quantiles and 15-minute cadence for `noaa_apaebwq`, `noaa_elksmwq`, and `noaa_pdbbywq`.
+- **Deterministic Reproducibility:** Uses seeded `mulberry32` PRNG across all 8 existing scenarios (`normal_environmental`, `sudden_multivariate_anomaly`, `gradual_environmental_change`, `low_dissolved_oxygen`, `sensor_disconnection`, `missing_measurements`, `delayed_telemetry`, `duplicate_transmission`).
+- **Provenance Separation:** Every generated step is explicitly tagged `sourceOrigin: "SYNTHETIC"` and `baselineDatasetId: "NERRS-SWMP-2025-10"`; generated or perturbed readings are never labelled `OBSERVED`.
+- **T06 Partition-Isolated Benchmark Generation:** In [t06_train_and_evaluate_coastal.py](file:///c:/Users/Lenovo/Desktop/DeepSea/scripts/t06_train_and_evaluate_coastal.py), synthetic coastal anomalies for validation (`n=600, seed=101`) and frozen testing (`n=400, seed=202`) are generated strictly from their own respective partitions (`t06_val_candidates.csv` and `t06_test_candidates.csv`) to prevent cross-partition leakage.

@@ -135,7 +135,8 @@ export function Topbar({
           <div className="flex h-8 w-8 items-center justify-center rounded-lg overflow-hidden bg-abyss-900/80 border border-ocean-500/20 transition-all group-hover:border-ocean-500/40">
             <Image
               src="/logo-icon.png"
-              alt="DeepSea Guardian"
+              alt=""
+              aria-hidden="true"
               width={32}
               height={32}
               className="object-contain"

@@ -2,10 +2,21 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)](https://github.com/tiwariraman884/DeepSee/actions)
-[![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
-[![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://www.python.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.4-black?logo=next.js)](https://nextjs.org/)
+[![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://www.python.org/)
 
-**DeepSea Guardian (DeepSee)** is an enterprise-grade, AI-powered autonomous marine intelligence and mission control platform. It acts as an automated mission control center for our oceans, providing real-time monitoring, anomaly detection, drone dispatch, and pollution forecasting.
+> ## ⚠️ Status: Release Candidate (`PUBLIC_DEPLOYMENT_BLOCKED` pending operator & scientific gates)
+>
+> **DeepSea Guardian** has completed integrated software verification (`T08` + `RFPC-A/B/C`), with **32/45** FPC items resolved and **13** remaining operator-dependent, long-duration (`72h` soak), or scientific-evidence items. Please note:
+>
+> - **Environmental Anomaly Models:** `ml/anomaly_model.pkl` (deep-ocean, synthetic baseline) and `ml/coastal_anomaly_model.pkl` (trained on unlabelled NOAA NERRS SWMP stations `apaebwq`, `elksmwq`, `pdbbywq`) are **AI-assisted screening models** (`FPC-016` remains `OPEN`: unvalidated for general pollution ground truth; unvalidated observed stations return `MODEL_NOT_APPLICABLE`).
+> - **Species Classifier:** CPU-only **MobileNetV3-Small** (`ml/species_classifier.pt`, 23 classes) with Random Forest fallback (`ml/species_classifier.pkl`) and `IDENTIFIED` / `UNCERTAIN` / `UNSUPPORTED_INPUT` / `INVALID_INPUT` states (`FPC-029` remains `OPEN`: real-world OOD evaluation shows high false acceptance on unsupported taxa).
+> - **No satellite pipeline & no physical marine field validation:** Drone inspections and camera feeds are **simulated** and labelled as such in the UI.
+> - **Pollution "forecast":** Ridge regression severity projection (`notAPhysicalForecast: true`); does not model ocean currents or spill dispersion.
+> - **Reference Deployment:** 6-service Docker Compose stack (`postgres:16-alpine`, `backend`, `frontend`, `nginx:1.31.10-alpine`, `prometheus`, `grafana`).
+> - **Closure & Blockers:** See [`docs/production/FINAL_PRODUCTION_CLOSURE.md`](docs/production/FINAL_PRODUCTION_CLOSURE.md), [`docs/production/PENDING_ISSUES_REGISTER.md`](docs/production/PENDING_ISSUES_REGISTER.md), and [`docs/production/OPERATOR_ACTIONS.md`](docs/production/OPERATOR_ACTIONS.md).
+
+**DeepSea Guardian (DeepSee)** is an AI-powered marine monitoring prototype. It ingests water-quality telemetry, flags statistical anomalies, and coordinates a simulated drone-response workflow end to end, with an illustrative severity projection. It is a working prototype of that architecture, not a deployed ocean-monitoring service — see the status box above.
 
 <p align="center">
   <img src="homepage-full.png" alt="DeepSea Guardian Dashboard" width="800">
@@ -23,7 +34,7 @@ Our oceans cover over 70% of the planet, but more than 80% of deep-sea areas are
 3. **Expensive Manual Inspections**: Sending human research ships to check the deep sea is slow and costly.
 
 **How DeepSea Guardian Solves This:**
-It provides **24/7 automated monitoring**. When dirty water or a chemical leak is detected by an ocean sensor, the AI flags the emergency and dispatches an unmanned robot drone within seconds.
+It is designed to demonstrate the loop: **sensor telemetry → anomaly score → alert → drone dispatch → simulated inspection → incident report**, with every stage visible and labelled by provenance.
 
 ---
 
@@ -56,9 +67,12 @@ It provides **24/7 automated monitoring**. When dirty water or a chemical leak i
 - **Mission Control**: Tracks active drone units across sectors.
 - **Emergency Dispatch**: Computes the nearest available drone route and dispatches `AquaDrone-Alpha` instantly for live video inspection.
 
-### 3. Pollution Spread & 6-Hour Trajectory Forecast 📈
-- **Method**: **Ridge Polynomial Regression**.
-- **Visual Trajectory**: Renders hour-by-hour (+1h to +6h) projected severity progression curves to protect nearby beaches and coral reefs.
+### 3. Pollution Severity Projection (illustrative) 📈
+- **Method**: Ridge polynomial regression trained on 500 synthetic rows.
+- **What it is**: an illustration of how severity *could* evolve for a chosen
+  trend (+1h to +6h). It does **not** model ocean currents and is **not** a
+  pollution-spread forecast. The API response carries
+  `notAPhysicalForecast: true`.
 
 ### 4. Marine Species Computer Vision Classifier 🐟
 - **Model**: Transfer-learned **MobileNetV3-Small** (ImageNet-pretrained, 224×224).
@@ -74,7 +88,7 @@ It provides **24/7 automated monitoring**. When dirty water or a chemical leak i
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────┐
-│                        FRONTEND (Next.js 15 + React 19)             │
+│                        FRONTEND (Next.js 16 + React 19)             │
 │                                                                     │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐           │
 │  │Dashboard │  │Ocean Map │  │Species   │  │Drone     │           │
@@ -97,8 +111,8 @@ It provides **24/7 automated monitoring**. When dirty water or a chemical leak i
 │  │        │                                              │          │
 │  │        ▼                                              │          │
 │  │  ┌──────────────┐                                     │          │
-│  │  │ SQLite (WAL) │                                     │          │
-│  │  │ Telemetry DB │                                     │          │
+│  │  │ PostgreSQL 16│  (Outbox, Missions, Audit, Telemetry)│          │
+│  │  │ / SQLite Dev │                                     │          │
 │  │  └──────────────┘                                     │          │
 │  └───────────────────────────────────────────────────────┘          │
 │                              │                                      │
@@ -122,23 +136,23 @@ It provides **24/7 automated monitoring**. When dirty water or a chemical leak i
 ## 🛠️ Tech Stack
 
 ### Frontend
-- **Framework**: Next.js 15.1 (App Router), React 19
+- **Framework**: Next.js 16.4.6 (App Router), React 19
 - **Styling**: Tailwind CSS, Vanilla CSS animations, Glassmorphism design tokens
 - **State Management**: Zustand (App Store, Auth Store, Alerts Store)
-- **Maps**: Leaflet, React-Leaflet, CartoDB Dark Matter basemaps
+- **Maps**: Leaflet, React-Leaflet, OpenStreetMap / CartoDB basemaps, NOAA NERRS & Argo GIS layers
 
 ### Backend
-- **Runtime**: Node.js v20+, Express (TypeScript)
-- **Database**: SQLite (`better-sqlite3`) for persistent missions, telemetry, and alerts
-- **Inter-Process Communication**: Node.js `child_process` execution of Python ML subroutines
-- **Validation**: Zod schema validation on all API inputs
+- **Runtime**: Node.js v22, Express 5 (TypeScript)
+- **Database**: PostgreSQL 16 (`pg.Pool`, durable transactional outbox, migrations `001`–`005`; SQLite retained for local dev/tests)
+- **Inter-Process Communication**: Node.js `child_process` NDJSON workers (`predict_server.py`, `classify_species_server.py`)
+- **Validation**: Zod v4 schema validation on all API inputs
 
 ### Machine Learning & Data Science
-- **Environment**: Python 3.9+
-- **Libraries**: Scikit-Learn, NumPy, Pandas, Pillow (PIL), Joblib, PyTorch, torchvision
+- **Environment**: Python 3.11+ (3.13 in Docker runtime)
+- **Libraries**: Scikit-Learn (`1.9.0`), NumPy (`2.5.1`), Pandas (`3.0.5`), Pillow (`13.0.0`), Joblib (`1.5.3`), CPU-only PyTorch (`2.15.0+cpu`) & torchvision
 - **Models**:
-  - `ml/anomaly_model.pkl`: Isolation Forest for water quality telemetry.
-  - `ml/species_classifier.pt`: Transfer-learned MobileNetV3-Small classifier.
+  - `ml/anomaly_model.pkl` & `ml/coastal_anomaly_model.pkl`: Isolation Forest anomaly screening with domain/station applicability guards.
+  - `ml/species_classifier.pt` & `ml/species_classifier.pkl`: MobileNetV3-Small (23 classes) with Random Forest fallback and uncertainty gating.
 
 ---
 
@@ -181,12 +195,12 @@ npm run dev:frontend   # Next.js dashboard  → http://localhost:3000
 npm run dev:backend    # Express API + SSE → http://localhost:5000
 ```
 
-### Docker (One-Command Setup)
+### Docker (Recommended 6-Service Stack)
 
 ```bash
-docker-compose up --build
+docker compose --profile monitoring --profile proxy up -d --wait
 ```
-This starts both the backend (port 5000) and frontend (port 3000) in containers.
+Starts PostgreSQL 16, Backend, Frontend, Nginx reverse proxy (`127.0.0.1:8080`), Prometheus (`127.0.0.1:9090`), and Grafana (`127.0.0.1:3001`) using non-root containers (`uid=1000`).
 
 ### How to Demo
 1. **Open Mission Control**: Go to `http://localhost:3000`.
@@ -197,12 +211,14 @@ This starts both the backend (port 5000) and frontend (port 3000) in containers.
 
 ---
 
-## 🛡️ Security & Best Practices
-- **Authentication**: JWT-based session auth with httpOnly cookies + API key support.
-- **Input Validation & Sanitization**: Zod schemas validate every API request, and Python scripts feature regex-based payload parsers.
-- **Rate Limiting**: 100 requests per minute per IP.
-- **Zero Secret Exposure**: `.env` and sensitive DB files are ignored via `.gitignore`.
-- **Graceful Degradation**: ML worker falls back to one-shot execution, classifier uses legacy `.pkl` if the main model fails.
+## 🛡️ Security & Reliability
+- **Authentication**: HMAC-SHA256 session tokens (`exp` enforced, constant-time verification) in `HttpOnly`, `SameSite=Lax` cookies (`Secure` over HTTPS).
+- **Signed Telemetry (Protocol v2)**: HMAC-SHA256 + timestamp freshness (`±120s`) + atomic `device_nonces` replay protection + DB-backed `device_credentials` rotation/revocation.
+- **Input Validation & Audit**: Zod schemas validate request bodies; persistent audit logs record auth, device, mission, and admin actions.
+- **Layered Rate Limiting**: Pre-auth IP burst guard + post-auth per-device rate limiting.
+- **Secrets & Scans**: Fail-closed `AUTH_SECRET` and PostgreSQL requirement in production; `secret-scan.js` & Trivy container scanning.
+- **Non-Operational Manual Screening**: `POST /api/sensors/predict` runs experimental screening only (`operational: false`) without dispatching drones.
+- **Not implemented**: MFA, SSO.
 
 ---
 

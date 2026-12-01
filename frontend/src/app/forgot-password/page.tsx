@@ -19,6 +19,7 @@ type ForgotFormData = z.infer<typeof forgotSchema>;
 function ForgotForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const {
     register,
@@ -31,12 +32,27 @@ function ForgotForm() {
 
   async function onSubmit(data: ForgotFormData) {
     setIsSubmitting(true);
+    setServerError(null);
 
-    // Mock API call
-    setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: data.email }),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setServerError(body?.error?.message ?? "Something went wrong. Please try again.");
+        return;
+      }
+
       setIsSuccess(true);
-    }, 1200);
+    } catch {
+      setServerError("Network error. Please check your connection and try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -60,9 +76,11 @@ function ForgotForm() {
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
               <CheckCircle2 className="h-6 w-6" />
             </div>
-            <h3 className="mb-2 text-lg font-medium text-white">Check your email</h3>
+            <h3 className="mb-2 text-lg font-medium text-white">Request received</h3>
             <p className="text-sm text-emerald-200/70">
-              We&apos;ve sent password reset instructions to your email address.
+              If an account exists for that email address, a password reset token has been issued.
+              Check your inbox — or, if no email service is configured, ask the administrator
+              for your reset token.
             </p>
             <div className="mt-6">
               <Link
@@ -83,6 +101,12 @@ function ForgotForm() {
             noValidate
             className="space-y-5"
           >
+            {serverError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+                {serverError}
+              </div>
+            )}
+
             <div>
               <div className="relative">
                 <input

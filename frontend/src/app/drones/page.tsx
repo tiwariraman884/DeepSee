@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { Radio, Navigation, Camera, MapPin } from "lucide-react";
@@ -24,22 +24,43 @@ export default function DronesPage() {
   useActiveMissionSync();
   const [drones, setDrones] = useState<Drone[]>([]);
   const [missions, setMissions] = useState<Mission[]>([]);
+  const [inspections, setInspections] = useState<any[]>([]);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const droneDispatch = useAppStore((s) => s.droneDispatch);
   const dronePositions = useAppStore((s) => s.dronePositions);
   const inspection = useAppStore((s) => s.inspection);
   const missionComplete = inspection?.phase === "complete";
 
-  useEffect(() => {
+  const reloadFleet = () => {
     Promise.all([
       fetch("/api/drones").then((r) => r.json()),
       fetch("/api/missions").then((r) => r.json()),
+      fetch("/api/drones/inspections/history?limit=12").then((r) => (r.ok ? r.json() : { inspections: [] })),
     ])
-      .then(([d, m]) => {
+      .then(([d, m, i]) => {
         setDrones(d.drones ?? []);
         setMissions(m.missions ?? []);
+        setInspections(i.inspections ?? []);
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    reloadFleet();
   }, []);
+
+  async function runMissionAction(id: string, action: "authorize" | "cancel" | "retry") {
+    if (!window.confirm(`Confirm ${action} for simulated mission ${id}?`)) return;
+    setActionNotice(null);
+    const res = await fetch(`/api/missions/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: `Operator ${action} via UI` }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setActionNotice(res.ok ? `Mission ${id}: ${data.toState ?? action}` : data.error || `Action failed (${res.status})`);
+    reloadFleet();
+  }
 
   // Build map points — SSE live position takes priority over static DB position.
   // Status is resolved from the live stream first: a dispatched drone whose REST
@@ -233,6 +254,65 @@ export default function DronesPage() {
           <DroneCard key={d.id} drone={d} />
         ))}
       </div>
+
+      <Card className="mt-4">
+        <CardHeader title="Simulated Inspection & Mission Lifecycle Controls" icon={<Navigation className="h-4 w-4" />} />
+        {actionNotice && (
+          <p role="status" className="mb-3 rounded border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs text-sky-200">{actionNotice}</p>
+        )}
+        {inspections.length === 0 ? (
+          <p className="text-xs text-ocean-200/60">No persisted inspection missions yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-ocean-200/50">
+                  <th className="pb-2 pr-2 font-medium">Inspection ID</th>
+                  <th className="pb-2 pr-2 font-medium">Drone</th>
+                  <th className="pb-2 pr-2 font-medium">Sensor</th>
+                  <th className="pb-2 pr-2 font-medium">Phase</th>
+                  <th className="pb-2 pr-2 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inspections.map((insp: any) => {
+                  const isTerminal = ["complete", "cancelled", "failed"].includes(insp.phase);
+                  return (
+                    <tr key={insp.id} className="border-t border-ocean-500/10">
+                      <td className="py-2 pr-2 font-mono text-white">{insp.id}</td>
+                      <td className="py-2 pr-2 text-ocean-200/70">{insp.droneName}</td>
+                      <td className="py-2 pr-2 text-ocean-200/70">{insp.sensorName}</td>
+                      <td className="py-2 pr-2">
+                        <Badge
+                          label={insp.phase}
+                          variant={insp.phase === "complete" ? "success" : insp.phase === "failed" || insp.phase === "cancelled" ? "danger" : "warning"}
+                        />
+                      </td>
+                      <td className="py-2 pr-2 flex flex-wrap gap-1.5">
+                        {!isTerminal && (
+                          <button onClick={() => void runMissionAction(insp.id, "cancel")} className="rounded bg-rose-500/20 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/30">
+                            Cancel
+                          </button>
+                        )}
+                        {insp.phase === "failed" && (
+                          <button onClick={() => void runMissionAction(insp.id, "retry")} className="rounded bg-ocean-500/20 px-2 py-1 text-[11px] text-ocean-100 hover:bg-ocean-500/30">
+                            Retry
+                          </button>
+                        )}
+                        {insp.phase === "complete" && (
+                          <a href={`/incident-reports/${encodeURIComponent(insp.id)}`} className="rounded bg-emerald-500/20 px-2 py-1 text-[11px] text-emerald-200 hover:bg-emerald-500/30">
+                            Incident Report
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
       <Card className="mt-4">
         <CardHeader title="Mission History" icon={<MapPin className="h-4 w-4" />} />

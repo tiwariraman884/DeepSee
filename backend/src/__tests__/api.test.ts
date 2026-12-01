@@ -12,7 +12,7 @@ import dashboardRoutes from "../routes/dashboard";
 import dronesRoutes from "../routes/drones";
 import { mlWorker } from "../lib/mlWorker";
 import bcrypt from "bcryptjs";
-import { getDb } from "../db";
+import { dbExecute } from "../db/adapter";
 
 const app = express();
 app.use(cors());
@@ -35,14 +35,14 @@ app.use("/api/drones", dronesRoutes);
 beforeAll(async () => {
   try {
     const hash = bcrypt.hashSync(process.env.ADMIN_PASSWORD!, 10);
-    getDb().prepare(`
+    await dbExecute(`
       INSERT INTO users (id, name, email, password, password_hash, role, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(email) DO UPDATE SET password = excluded.password, password_hash = excluded.password_hash
-    `).run(
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      ON CONFLICT(id) DO UPDATE SET password = EXCLUDED.password, password_hash = EXCLUDED.password_hash
+    `, [
       "u-test-admin", "Test Admin", "admin@deepsea.io", hash, hash, "admin",
       new Date().toISOString()
-    );
+    ]);
   } catch (err) {
     throw new Error(
       `Could not provision the test admin fixture: ${(err as Error).message}. ` +

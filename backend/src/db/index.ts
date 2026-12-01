@@ -26,7 +26,7 @@ let _db: any = null;
  * The override is honoured only when explicitly set, so a stale environment
  * variable can never silently redirect a production server.
  */
-function resolveDataDir(): string {
+export function resolveDataDir(): string {
   const override = process.env.DEEPSEA_DATA_DIR?.trim();
   if (override) return path.isAbsolute(override) ? override : path.resolve(process.cwd(), override);
   return path.join(process.cwd(), "..", ".data");
@@ -46,6 +46,8 @@ export function getDb(): any {
   try {
     const { DatabaseSync } = require("node:sqlite");
     const rawDb = new DatabaseSync(DB_PATH);
+    // Must precede journal_mode/table creation so new DBs enable incremental vacuum.
+    rawDb.exec("PRAGMA auto_vacuum = INCREMENTAL");
     rawDb.exec("PRAGMA journal_mode = WAL");
     rawDb.exec("PRAGMA foreign_keys = ON");
     rawDb.pragma = (str: string) => rawDb.exec(`PRAGMA ${str}`);
@@ -53,6 +55,7 @@ export function getDb(): any {
   } catch {
     const Database = require("better-sqlite3");
     _db = new Database(DB_PATH);
+    _db.pragma("auto_vacuum = INCREMENTAL");
     _db.pragma("journal_mode = WAL");
     _db.pragma("foreign_keys = ON");
   }
@@ -278,6 +281,93 @@ function runMigrations(db: any): void {
   addColumn("drone_inspections", "selection_reason TEXT");
   addColumn("drone_inspections", "distance_km REAL");
   addColumn("drone_inspections", "progress_label TEXT");
+  addColumn("alerts", "source_reading_id TEXT");
+  addColumn("drone_inspections", "source_reading_id TEXT");
+  try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_source_reading ON alerts(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
+  try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_inspections_source_reading ON drone_inspections(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
+  addColumn("users", "password_changed_at TEXT");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS device_credentials (
+      device_id         TEXT PRIMARY KEY,
+      sensor_id         TEXT NOT NULL,
+      status            TEXT NOT NULL DEFAULT 'active',
+      key_version       INTEGER NOT NULL DEFAULT 1,
+      active_key_hash   TEXT,
+      previous_key_hash TEXT,
+      grace_until       TEXT,
+      rotated_at        TEXT,
+      revoked_at        TEXT,
+      updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      occurred_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      actor_id       TEXT,
+      actor_type     TEXT NOT NULL,
+      action         TEXT NOT NULL,
+      target_type    TEXT,
+      target_id      TEXT,
+      outcome        TEXT NOT NULL,
+      correlation_id TEXT,
+      metadata       TEXT NOT NULL DEFAULT '{}'
+    );
+  `);
+
+  // ── S03 Provenance columns & dataset/replay tables ────────────────────────
+  addColumn("sensor_readings", "source_origin TEXT NOT NULL DEFAULT 'DEMO'");
+  addColumn("sensor_readings", "acquisition_mode TEXT NOT NULL DEFAULT 'LEGACY_UNSPECIFIED'");
+  addColumn("sensor_readings", "source_provider TEXT");
+  addColumn("sensor_readings", "dataset_id TEXT");
+  addColumn("sensor_readings", "dataset_version TEXT");
+  addColumn("sensor_readings", "scenario_id TEXT");
+  addColumn("sensor_readings", "replay_session_id TEXT");
+  addColumn("sensor_readings", "observed_at TEXT");
+  addColumn("sensor_readings", "replayed_at TEXT");
+  addColumn("sensor_readings", "ingested_at TEXT");
+  addColumn("sensor_readings", "lat REAL");
+  addColumn("sensor_readings", "lng REAL");
+  addColumn("sensor_readings", "depth_m REAL");
+  addColumn("sensor_readings", "unit_system TEXT NOT NULL DEFAULT 'SI_MARINE'");
+  addColumn("sensor_readings", "quality_flags TEXT NOT NULL DEFAULT '{}'");
+  addColumn("sensor_readings", "schema_version INTEGER NOT NULL DEFAULT 2");
+  addColumn("sensor_readings", "ml_ready INTEGER NOT NULL DEFAULT 0");
+  addColumn("sensor_readings", "missing_features TEXT NOT NULL DEFAULT '[]'");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS dataset_imports (
+      id                TEXT PRIMARY KEY,
+      provider          TEXT NOT NULL,
+      dataset_id        TEXT NOT NULL,
+      dataset_version   TEXT,
+      source_url        TEXT NOT NULL,
+      license           TEXT NOT NULL,
+      attribution       TEXT NOT NULL,
+      retrieved_at      TEXT NOT NULL,
+      checksum_sha256   TEXT,
+      record_count      INTEGER NOT NULL DEFAULT 0,
+      imported_count    INTEGER NOT NULL DEFAULT 0,
+      rejected_count    INTEGER NOT NULL DEFAULT 0,
+      ml_ready_count    INTEGER NOT NULL DEFAULT 0,
+      variables_json    TEXT NOT NULL DEFAULT '[]',
+      missing_vars_json TEXT NOT NULL DEFAULT '[]',
+      metadata_json     TEXT NOT NULL DEFAULT '{}',
+      created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS replay_sessions (
+      id                TEXT PRIMARY KEY,
+      dataset_import_id TEXT,
+      dataset_id        TEXT NOT NULL,
+      scenario_id       TEXT NOT NULL DEFAULT 'historical_replay',
+      speed_multiplier  REAL NOT NULL DEFAULT 1.0,
+      status            TEXT NOT NULL,
+      total_records     INTEGER NOT NULL DEFAULT 0,
+      replayed_records  INTEGER NOT NULL DEFAULT 0,
+      cursor_index      INTEGER NOT NULL DEFAULT 0,
+      started_at        TEXT,
+      paused_at         TEXT,
+      completed_at      TEXT,
+      updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
 
   // ── Vision frames + evidence provenance (Phase 6D) ─────────────────────────
   // Additive + nullable: all historical rows keep working.
@@ -340,6 +430,47 @@ function runMigrations(db: any): void {
   // visits, no sort).
   try { db.exec("DROP INDEX IF EXISTS idx_sr_sensor_time"); } catch { /* ignore */ }
   try { db.exec("CREATE INDEX IF NOT EXISTS idx_sr_sensor_time_cov ON sensor_readings(sensor_id, recorded_at, source, device_id)"); } catch { /* exists */ }
+
+  // ── Gate C (CIRM-06): Durable Ingestion Idempotency ────────────────────────
+  try { db.exec("ALTER TABLE sensor_readings ADD COLUMN reading_id TEXT"); } catch { /* exists */ }
+  try { db.exec("ALTER TABLE sensor_readings ADD COLUMN payload_hash TEXT"); } catch { /* exists */ }
+  try {
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_sr_scope_reading
+        ON sensor_readings(COALESCE(device_id, sensor_id), reading_id)
+        WHERE reading_id IS NOT NULL
+    `);
+  } catch { /* exists */ }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ingestion_records (
+      scope_id      TEXT NOT NULL,
+      reading_id    TEXT NOT NULL,
+      sensor_id     TEXT NOT NULL,
+      payload_hash  TEXT NOT NULL,
+      status        TEXT NOT NULL DEFAULT 'queued',
+      ml_ready      INTEGER NOT NULL DEFAULT 0,
+      source        TEXT,
+      payload_json  TEXT,
+      response_json TEXT,
+      created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (scope_id, reading_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_ingestion_records_created
+      ON ingestion_records(created_at);
+
+    -- ── Gate C (CIRM-07): Replay-Resistant Device Nonces ───────────────────
+    CREATE TABLE IF NOT EXISTS device_nonces (
+      device_id   TEXT NOT NULL,
+      nonce       TEXT NOT NULL,
+      created_at  INTEGER NOT NULL,
+      expires_at  INTEGER NOT NULL,
+      PRIMARY KEY (device_id, nonce)
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_nonces_expires
+      ON device_nonces(expires_at);
+  `);
+  try { db.exec("ALTER TABLE ingestion_records ADD COLUMN payload_json TEXT"); } catch { /* exists */ }
 
   // ── First hardware device registration (Phase 6A) ──────────────────────────
   // INSERT OR IGNORE so re-runs and existing databases are untouched.

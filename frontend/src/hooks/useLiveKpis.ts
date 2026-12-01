@@ -9,6 +9,8 @@ export interface LiveKpis {
   speciesTracked: number;
   sensorsOnline: number;
   alerts: number;
+  /** "demo_seed" when the counts reflect seeded demo rows rather than real measurements. */
+  dataProvenance?: string;
 }
 
 const DEFAULT_KPIS: LiveKpis = {
@@ -41,6 +43,7 @@ export function useLiveKpis(): { kpis: LiveKpis; lastSync: Date | null; connecte
         speciesTracked: data.speciesTracked ?? 0,
         sensorsOnline: data.sensorsOnline ?? 0,
         alerts: data.alerts ?? 0,
+        dataProvenance: data.dataProvenance,
       });
       setLastSync(new Date());
     } catch {

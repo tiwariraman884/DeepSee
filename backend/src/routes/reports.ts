@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getDb } from "../db";
+import { dbExecute, dbQuery, dbQueryOne, parseJsonField } from "../db/adapter";
 import PDFDocument from "pdfkit";
 import { requireAuth } from "../lib/authMiddleware";
 import {
@@ -9,38 +9,37 @@ import {
   InspectionIncompleteError,
 } from "../lib/incidentReport";
 import { buildIncidentReportPdf } from "../lib/incidentReportPdf";
+import { internalServerError } from "../lib/httpErrors";
 
 const router = Router();
 
-function ensureReportsSeeded(db: any) {
+async function ensureReportsSeeded() {
   try {
-    const row = db.prepare("SELECT COUNT(*) as count FROM reports").get() as any;
-    if (row && row.count === 0) {
-      const insert = db.prepare(
-        `INSERT INTO reports (id, title, content, author_id, status, tags_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      );
-      insert.run("rep_001", "Pacific Gyre Microplastic Density Analysis",
+    const row = await dbQueryOne<any>("SELECT COUNT(*) as count FROM reports");
+    if (row && Number(row.count) === 0) {
+      const sql = `INSERT INTO reports (id, title, content, author_id, status, tags_json, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+         ON CONFLICT (id) DO NOTHING`;
+      await dbExecute(sql, ["rep_001", "Pacific Gyre Microplastic Density Analysis",
         "Comprehensive survey of microplastic accumulation across the North Pacific Subtropical Convergence Zone.",
-        "u-admin-001", "published", JSON.stringify(["Pacific", "Microplastics", "Gyre", "Q2-2026"]), "2026-07-18T14:30:00Z");
-      insert.run("rep_002", "Coral Triangle Bleaching Early Warning",
+        "u-admin-001", "published", JSON.stringify(["Pacific", "Microplastics", "Gyre", "Q2-2026"]), "2026-07-18T14:30:00Z"]);
+      await dbExecute(sql, ["rep_002", "Coral Triangle Bleaching Early Warning",
         "Satellite thermal anomaly data and in-situ CTD profiles indicate rising bleaching vulnerability in shallow reef flats.",
-        "u-admin-001", "published", JSON.stringify(["Coral", "Bleaching", "Thermal", "Indian-Ocean"]), "2026-07-17T09:15:00Z");
-      insert.run("rep_003", "Mediterranean Illegal Discharge Incident Log",
+        "u-admin-001", "published", JSON.stringify(["Coral", "Bleaching", "Thermal", "Indian-Ocean"]), "2026-07-17T09:15:00Z"]);
+      await dbExecute(sql, ["rep_003", "Mediterranean Illegal Discharge Incident Log",
         "Drone Sentinel-04 telemetry matched with AIS vessel tracking identified unauthorized bunker wash discharge.",
-        "u-admin-001", "published", JSON.stringify(["Discharge", "Surveillance", "Enforcement"]), "2026-07-16T18:45:00Z");
+        "u-admin-001", "published", JSON.stringify(["Discharge", "Surveillance", "Enforcement"]), "2026-07-16T18:45:00Z"]);
     }
   } catch {}
 }
 
-router.get("/download", requireAuth, (req, res) => {
+router.get("/download", requireAuth, async (req, res) => {
   try {
-    const db = getDb();
-    const recentAlerts = db.prepare(
+    const recentAlerts = await dbQuery<any>(
       `SELECT * FROM alerts WHERE type IN ('critical', 'warning') ORDER BY created_at DESC LIMIT 5`
-    ).all() as any[];
-    const activeDrones = db.prepare("SELECT COUNT(*) as count FROM drones WHERE status = 'active'").get() as any;
-    const totalDrones = db.prepare("SELECT COUNT(*) as count FROM drones").get() as any;
+    );
+    const activeDrones = await dbQueryOne<any>("SELECT COUNT(*) as count FROM drones WHERE status = 'active'");
+    const totalDrones = await dbQueryOne<any>("SELECT COUNT(*) as count FROM drones");
 
     const doc = new PDFDocument({ margin: 50 });
     res.setHeader("Content-Disposition", 'attachment; filename="DeepSea_Guardian_Report.pdf"');
@@ -80,61 +79,57 @@ router.get("/download", requireAuth, (req, res) => {
   }
 });
 
-router.get("/", requireAuth, (req, res) => {
+router.get("/", requireAuth, async (req, res) => {
   const status = req.query.status as string;
   const authorId = req.query.authorId as string;
   const limit = Math.min(Number(req.query.limit) || 200, 1000);
 
   try {
-    const db = getDb();
-    ensureReportsSeeded(db);
+    await ensureReportsSeeded();
 
     let query = `SELECT * FROM reports WHERE 1=1`;
     const params: any[] = [];
-    if (status && status !== "all") { query += ` AND status = ?`; params.push(status); }
-    if (authorId) { query += ` AND author_id = ?`; params.push(authorId); }
-    query += ` ORDER BY created_at DESC LIMIT ?`;
+    let idx = 1;
+    if (status && status !== "all") { query += ` AND status = $${idx++}`; params.push(status); }
+    if (authorId) { query += ` AND author_id = $${idx++}`; params.push(authorId); }
+    query += ` ORDER BY created_at DESC LIMIT $${idx++}`;
     params.push(limit);
 
-    const rows = db.prepare(query).all(...params) as any[];
+    const rows = await dbQuery<any>(query, params);
     const mapped = rows.map(r => ({
       id: r.id, title: r.title, content: r.content,
       authorId: r.author_id, createdAt: r.created_at,
-      status: r.status, tags: r.tags_json ? JSON.parse(r.tags_json) : []
+      status: r.status, tags: parseJsonField(r.tags_json, [])
     }));
     return res.json({ reports: mapped, total: mapped.length });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
 // ─── Automated Incident Reports (Step 4) ─────────────────────────────────────
-// Incident-specific snapshots bound to ONE completed drone_inspections record.
-// Lazy generation: first GET assembles from persisted pipeline data and stores
-// the snapshot (UNIQUE inspection_id → repeat calls return the same report).
-
 const INCIDENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
-router.get("/incidents", requireAuth, (req, res) => {
+router.get("/incidents", requireAuth, async (req, res) => {
   try {
-    const { reports, total } = listIncidentReports({
+    const { reports, total } = await listIncidentReports({
       limit: req.query.limit as string,
       severity: req.query.severity as string,
     });
     return res.json({ reports, total });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    return internalServerError(res, err);
   }
 });
 
-router.get("/incidents/:inspectionId", requireAuth, (req, res) => {
+router.get("/incidents/:inspectionId", requireAuth, async (req, res) => {
   const inspectionId = String(req.params.inspectionId ?? "");
   if (!INCIDENT_ID_RE.test(inspectionId)) {
     return res.status(400).json({ error: "Invalid inspection ID." });
   }
   try {
     const generatedBy = (req as any).user?.id ?? null;
-    const { report, created } = getOrCreateIncidentReport(inspectionId, generatedBy);
+    const { report, created } = await getOrCreateIncidentReport(inspectionId, generatedBy);
     return res.json({ report, cached: !created });
   } catch (err: any) {
     if (err instanceof InspectionNotFoundError) {
@@ -154,7 +149,7 @@ router.get("/incidents/:inspectionId/pdf", requireAuth, async (req, res) => {
   }
   try {
     const generatedBy = (req as any).user?.id ?? null;
-    const { report } = getOrCreateIncidentReport(inspectionId, generatedBy);
+    const { report } = await getOrCreateIncidentReport(inspectionId, generatedBy);
     const pdf = await buildIncidentReportPdf(report);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(

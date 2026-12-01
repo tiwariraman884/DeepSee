@@ -5,5 +5,7 @@
   "transform": {
     "^.+\\.ts$": "esbuild-jest"
   },
-  "setupFiles": ["<rootDir>/jest.setup.ts"]
+  "setupFiles": ["<rootDir>/jest.setup.ts"],
+  "setupFilesAfterEnv": ["<rootDir>/jest.setupAfterEnv.ts"],
+  "globalTeardown": "<rootDir>/jest.globalTeardown.js"
 }

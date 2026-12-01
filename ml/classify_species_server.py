@@ -63,6 +63,33 @@ def load_model():
         _kind = "legacy"
 
 
+def _uncertainty_meta(probs_list, img):
+    import numpy as np
+    arr = np.asarray(img.convert("RGB"), dtype=np.float32)
+    pixel_std = float(np.std(arr))
+    w, h = img.size
+    if w < 16 or h < 16 or pixel_std < 2.0:
+        return {
+            "uncertaintyState": "UNSUPPORTED_INPUT",
+            "uncertain": True,
+            "reason": "Flat, uniform, or too-small image lacks visual features for species classification",
+            "pixelStd": round(pixel_std, 3),
+        }
+    p = np.clip(np.asarray(probs_list, dtype=np.float64), 1e-12, 1.0)
+    sp = np.sort(p)[::-1]
+    max_p = float(sp[0])
+    margin = float(sp[0] - sp[1]) if len(sp) > 1 else max_p
+    norm_ent = float(-np.sum(p * np.log(p)) / np.log(len(p)))
+    is_uncertain = (max_p < 0.50) or (norm_ent >= 0.60) or (margin < 0.15)
+    return {
+        "uncertaintyState": "UNCERTAIN" if is_uncertain else "IDENTIFIED",
+        "uncertain": is_uncertain,
+        "normEntropy": round(norm_ent, 4),
+        "top2Margin": round(margin, 4),
+        "pixelStd": round(pixel_std, 3),
+    }
+
+
 def predict(img):
     if _kind == "torch":
         import torch
@@ -70,7 +97,8 @@ def predict(img):
         with torch.no_grad():
             probs = torch.softmax(_model(tensor), dim=1)[0]
         idx = int(torch.argmax(probs))
-        return _classes[idx], float(probs[idx])
+        meta = _uncertainty_meta(probs.numpy(), img)
+        return _classes[idx], float(probs[idx]), meta
 
     if _kind == "legacy":
         import numpy as np
@@ -83,7 +111,9 @@ def predict(img):
         pixels = np.array(im).flatten() / 255.0
         feats = np.concatenate([hist / (IMG_SIZE[0] * IMG_SIZE[1]), pixels]).reshape(1, -1)
         pred = _model.predict(feats)[0]
-        return str(pred), float(np.max(_model.predict_proba(feats)[0]))
+        probs = _model.predict_proba(feats)[0]
+        meta = _uncertainty_meta(probs, img)
+        return str(pred), float(np.max(probs)), meta
 
     raise RuntimeError("No model loaded")
 
@@ -121,16 +151,23 @@ def main():
             if "," in b64_str:
                 b64_str = b64_str.split(",")[1]
 
-            img = Image.open(io.BytesIO(base64.b64decode(b64_str)))
-            species, conf = predict(img)
+            img = Image.open(io.BytesIO(base64.b64decode(b64_str, validate=True)))
+            species, conf, meta = predict(img)
+            is_fallback = _kind != "torch"
             print(json.dumps({
                 "status": "success",
                 "species": species,
                 "confidence": conf,
+                **meta,
+                "modelId": "species-classifier-rf-fallback" if is_fallback else "species-classifier-mobilenet",
+                "modelVersion": "1.0.0",
+                "actualModel": "random_forest_classifier" if is_fallback else "mobilenet_v3_small",
+                "fallback": is_fallback,
+                "limitation": "Random Forest fallback active without OOD rejection." if is_fallback else "Closed-set 23-class classifier; OOD calibration unverified.",
             }), flush=True)
 
         except Exception as exc:
-            print(json.dumps({"status": "error", "message": str(exc)}), flush=True)
+            print(json.dumps({"status": "error", "uncertaintyState": "INVALID_INPUT", "message": str(exc)}), flush=True)
 
 
 if __name__ == "__main__":

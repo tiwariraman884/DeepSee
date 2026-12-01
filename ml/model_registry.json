@@ -1,0 +1,94 @@
+{
+  "registryVersion": "1.1.0",
+  "updatedAt": "2026-11-30T00:00:00Z",
+  "models": [
+    {
+      "modelId": "isolation-forest-coastal",
+      "modelVersion": "1.0.0-coastal",
+      "algorithm": "StandardScaler + sklearn.ensemble.IsolationForest (n_estimators=100, max_samples=512, max_features=0.8, threshold=-0.666513)",
+      "artifactPath": "ml/coastal_anomaly_model.pkl",
+      "artifactSha256": "54b7742541556b32e7fc7ac49d5637f2ffc64e4f3f657e8d0cae9b6d9d930c8b",
+      "requiredFeatures": ["temperature", "ph", "salinity", "oxygen", "turbidity"],
+      "outputSchema": { "isAnomaly": "boolean", "score": "float", "status": "string", "applicability": "string", "domain": "string" },
+      "trainingDataset": "data/scientific/t06_datasets/t06_train_candidates.csv (3835 NOAA NERRS rows, apaebwq+pdbbywq 2025-10-01..20)",
+      "evaluationDataset": "data/scientific/t06_datasets/t06_test_candidates.csv (1248 observed + 400 synthetic coastal anomalies, seed=202)",
+      "metrics": { "precision": 0.9767, "recall": 0.63, "f1": 0.766, "f2": 0.6781, "fpr": 0.0048, "fnr": 0.37 },
+      "supportedSources": ["OBSERVED", "SYNTHETIC", "DEMO", "PHYSICAL"],
+      "supportedStations": ["apaebwq", "elksmwq", "pdbbywq"],
+      "limitations": [
+        "Trained on unlabelled NOAA NERRS coastal/estuarine observations (assumed low contamination); synthetic anomaly benchmarks do not establish real-world pollution detection accuracy.",
+        "Applicable only to validated NOAA NERRS coastal stations (apaebwq, elksmwq, pdbbywq) and authorized synthetic/hardware telemetry within coastal bounds (temp -2.5..35C, sal 0..40 PSU, DO 0..20 mg/L, turb 0..500 NTU); unvalidated observed stations return MODEL_NOT_APPLICABLE."
+      ],
+      "deploymentStatus": "active"
+    },
+    {
+      "modelId": "isolation-forest-anomaly",
+      "modelVersion": "1.0.0",
+      "algorithm": "sklearn.ensemble.IsolationForest (n_estimators=150, contamination=0.05)",
+      "artifactPath": "ml/anomaly_model.pkl",
+      "artifactSha256": "3e92f06b1069564e40ba978d6555ecd25e9f619e77eee33d97fb02d6b5b03941",
+      "requiredFeatures": ["temperature", "ph", "salinity", "oxygen", "turbidity"],
+      "outputSchema": { "isAnomaly": "boolean", "score": "float", "status": "string" },
+      "trainingDataset": "ml/ocean_sensor_data.csv (5000 synthetic rows, unsupervised)",
+      "evaluationDataset": "ml/evaluate_anomaly.py (2000 normal + 500 synthetic pollution, seed=42)",
+      "metrics": { "precision": 0.811, "recall": 0.702, "f1": 0.752, "fpr": 0.041, "fnr": 0.298 },
+      "supportedSources": ["SYNTHETIC", "DEMO", "PHYSICAL", "OBSERVED"],
+      "limitations": [
+        "Trained on synthetic uniform-range data; not validated on real-world ocean anomalies.",
+        "train_anomaly_detector.py lists n_estimators=100 while served artifact has n_estimators=150 (pickled under sklearn 1.9.0).",
+        "Requires all 5 features; incomplete vectors are marked mlReady=false."
+      ],
+      "deploymentStatus": "active"
+    },
+    {
+      "modelId": "species-classifier-mobilenet",
+      "modelVersion": "1.0.0",
+      "algorithm": "torchvision.models.mobilenet_v3_small (23 classes)",
+      "artifactPath": "ml/species_classifier.pt",
+      "artifactSha256": "abe6d59ce2fd68947a60f9c030a0ac28bb9bae776dce0976da6a4d103617aa9f",
+      "requiredFeatures": ["image_b64 (224x224 RGB)"],
+      "outputSchema": { "species": "string", "confidence": "float [0,100]", "status": "string" },
+      "trainingDataset": "vencerlanz09/sea-animals-image-dataste (7360 train / 1840 val)",
+      "evaluationDataset": "vencerlanz09/sea-animals-image-dataste validation split (1840 images)",
+      "metrics": { "validationAccuracy": 0.7255, "macroF1": 0.7235, "weightedF1": 0.7235 },
+      "supportedSources": ["FIXTURE_IMAGE", "FIXTURE_VIDEO", "USB_CAMERA", "SIMULATED"],
+      "limitations": [
+        "Closed-set 23 classes; softmax confidence does not guarantee open-set rejection of non-marine objects.",
+        "Requires torch/torchvision; Docker slim image falls back to species_classifier.pkl."
+      ],
+      "deploymentStatus": "active"
+    },
+    {
+      "modelId": "species-classifier-rf-fallback",
+      "modelVersion": "1.0.0",
+      "algorithm": "sklearn.ensemble.RandomForestClassifier (23 classes)",
+      "artifactPath": "ml/species_classifier.pkl",
+      "artifactSha256": "656ead2c14bf35004b364c01091fb510c6c4c566ff44ba1fcc6f7e81ade1aa81",
+      "requiredFeatures": ["image_b64"],
+      "outputSchema": { "species": "string", "confidence": "float [0,100]", "status": "string" },
+      "trainingDataset": "vencerlanz09/sea-animals-image-dataste",
+      "evaluationDataset": "Legacy fallback; no independent accuracy claim in S06",
+      "metrics": {},
+      "supportedSources": ["FIXTURE_IMAGE", "FIXTURE_VIDEO", "USB_CAMERA", "SIMULATED"],
+      "limitations": ["Active fallback inside slim Docker image where PyTorch is omitted."],
+      "deploymentStatus": "fallback"
+    },
+    {
+      "modelId": "severity-projection-ridge",
+      "modelVersion": "1.0.0",
+      "algorithm": "PolynomialFeatures(degree=2) + Ridge(alpha=0.1)",
+      "artifactPath": "ml/forecast_spread.py",
+      "artifactSha256": "in-memory-trained",
+      "requiredFeatures": ["severity", "trend", "hour"],
+      "outputSchema": { "predictions": "array<{hour, label, severity}>" },
+      "trainingDataset": "Synthetic physics-inspired diffusion formula (500 samples, seed=42)",
+      "evaluationDataset": "None (illustrative projection only)",
+      "metrics": {},
+      "supportedSources": ["SYNTHETIC", "DEMO"],
+      "limitations": [
+        "Illustrative Severity Projection only — NOT physical pollutant transport forecasting."
+      ],
+      "deploymentStatus": "active"
+    }
+  ]
+}

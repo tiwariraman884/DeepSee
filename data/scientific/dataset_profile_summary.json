@@ -1,0 +1,484 @@
+{
+  "noaaNerrs": [
+    {
+      "stationCode": "apaebwq",
+      "stationName": "East Bay Bottom",
+      "reserveName": "Apalachicola Bay NERR, FL",
+      "lat": 29.7858,
+      "lng": -84.8752,
+      "fileBytes": 176195,
+      "sha256": "89f3a363c7f4e2536ff6d51b69bd9d3e82602cb4661a3178b424dda189919406",
+      "totalRows": 2880,
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "duplicateTimestamps": 0,
+      "samplingIntervalMinutes": {
+        "15.0": 2879
+      },
+      "temporalGapsGt15Min": 0,
+      "maxTemporalGapMinutes": 15.0,
+      "simultaneous5FeatureComplete": 2878,
+      "incompleteButRetained": 2,
+      "features": {
+        "temperature": {
+          "column": "Temp",
+          "usableCount": 2879,
+          "missingCount": 1,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 18.4,
+          "q25": 23.2,
+          "median": 25.2,
+          "q75": 26.3,
+          "max": 29.3
+        },
+        "salinity": {
+          "column": "Sal",
+          "usableCount": 2878,
+          "missingCount": 1,
+          "qcRejectedCount": 1,
+          "outOfBoundsCount": 0,
+          "min": 16.6,
+          "q25": 22.5,
+          "median": 25.35,
+          "q75": 27.9,
+          "max": 32.3
+        },
+        "oxygen": {
+          "column": "DO_mgl",
+          "usableCount": 2879,
+          "missingCount": 1,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 0.6,
+          "q25": 5.5,
+          "median": 6.6,
+          "q75": 7.4,
+          "max": 10.1
+        },
+        "ph": {
+          "column": "pH",
+          "usableCount": 2879,
+          "missingCount": 1,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 7.3,
+          "q25": 7.9,
+          "median": 8.0,
+          "q75": 8.0,
+          "max": 8.2
+        },
+        "turbidity": {
+          "column": "Turb",
+          "usableCount": 2879,
+          "missingCount": 1,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 3.0,
+          "q25": 4.0,
+          "median": 6.0,
+          "q75": 8.0,
+          "max": 60.0
+        }
+      },
+      "flagDistribution": {
+        "F_Temp": {
+          "0": 2879,
+          "NA": 1
+        },
+        "F_Sal": {
+          "0": 2878,
+          "NA": 2
+        },
+        "F_DO_mgl": {
+          "0": 2879,
+          "NA": 1
+        },
+        "F_pH": {
+          "0": 2879,
+          "NA": 1
+        },
+        "F_Turb": {
+          "0": 2879,
+          "NA": 1
+        }
+      },
+      "correlations": {
+        "temperature": {
+          "temperature": 1.0,
+          "salinity": 0.0749,
+          "oxygen": -0.2954,
+          "ph": -0.1679,
+          "turbidity": 0.2509
+        },
+        "salinity": {
+          "temperature": 0.0749,
+          "salinity": 1.0,
+          "oxygen": -0.0179,
+          "ph": 0.2512,
+          "turbidity": 0.0772
+        },
+        "oxygen": {
+          "temperature": -0.2954,
+          "salinity": -0.0179,
+          "oxygen": 1.0,
+          "ph": 0.8246,
+          "turbidity": -0.3304
+        },
+        "ph": {
+          "temperature": -0.1679,
+          "salinity": 0.2512,
+          "oxygen": 0.8246,
+          "ph": 1.0,
+          "turbidity": -0.2249
+        },
+        "turbidity": {
+          "temperature": 0.2509,
+          "salinity": 0.0772,
+          "oxygen": -0.3304,
+          "ph": -0.2249,
+          "turbidity": 1.0
+        }
+      }
+    },
+    {
+      "stationCode": "elksmwq",
+      "stationName": "South Marsh",
+      "reserveName": "Elkhorn Slough NERR, CA",
+      "lat": 36.8179,
+      "lng": -121.7394,
+      "fileBytes": 178127,
+      "sha256": "6802d799149e8846f39969fa1f2adf5eb1e4b37dd69a614908798257cbb9a4fb",
+      "totalRows": 2880,
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "duplicateTimestamps": 0,
+      "samplingIntervalMinutes": {
+        "15.0": 2879
+      },
+      "temporalGapsGt15Min": 0,
+      "maxTemporalGapMinutes": 15.0,
+      "simultaneous5FeatureComplete": 1728,
+      "incompleteButRetained": 1152,
+      "features": {
+        "temperature": {
+          "column": "Temp",
+          "usableCount": 2880,
+          "missingCount": 0,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 15.0,
+          "q25": 16.9,
+          "median": 17.6,
+          "q75": 18.2,
+          "max": 20.6
+        },
+        "salinity": {
+          "column": "Sal",
+          "usableCount": 1728,
+          "missingCount": 1152,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 32.7,
+          "q25": 34.3,
+          "median": 34.6,
+          "q75": 34.7,
+          "max": 36.2
+        },
+        "oxygen": {
+          "column": "DO_mgl",
+          "usableCount": 2178,
+          "missingCount": 0,
+          "qcRejectedCount": 702,
+          "outOfBoundsCount": 0,
+          "min": 1.5,
+          "q25": 6.125,
+          "median": 7.0,
+          "q75": 8.1,
+          "max": 11.4
+        },
+        "ph": {
+          "column": "pH",
+          "usableCount": 2178,
+          "missingCount": 0,
+          "qcRejectedCount": 702,
+          "outOfBoundsCount": 0,
+          "min": 7.6,
+          "q25": 8.0,
+          "median": 8.1,
+          "q75": 8.2,
+          "max": 8.4
+        },
+        "turbidity": {
+          "column": "Turb",
+          "usableCount": 2178,
+          "missingCount": 702,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 2.0,
+          "q25": 4.0,
+          "median": 6.0,
+          "q75": 10.0,
+          "max": 319.0
+        }
+      },
+      "flagDistribution": {
+        "F_Temp": {
+          "0": 2880
+        },
+        "F_Sal": {
+          "0": 1728,
+          "NA": 1152
+        },
+        "F_DO_mgl": {
+          "0": 2178,
+          "NA": 702
+        },
+        "F_pH": {
+          "0": 2178,
+          "NA": 702
+        },
+        "F_Turb": {
+          "0": 2178,
+          "NA": 702
+        }
+      },
+      "correlations": {
+        "temperature": {
+          "temperature": 1.0,
+          "salinity": 0.1091,
+          "oxygen": 0.3763,
+          "ph": 0.6479,
+          "turbidity": 0.3525
+        },
+        "salinity": {
+          "temperature": 0.1091,
+          "salinity": 1.0,
+          "oxygen": -0.2408,
+          "ph": -0.0742,
+          "turbidity": 0.0253
+        },
+        "oxygen": {
+          "temperature": 0.3763,
+          "salinity": -0.2408,
+          "oxygen": 1.0,
+          "ph": 0.7378,
+          "turbidity": 0.05
+        },
+        "ph": {
+          "temperature": 0.6479,
+          "salinity": -0.0742,
+          "oxygen": 0.7378,
+          "ph": 1.0,
+          "turbidity": 0.232
+        },
+        "turbidity": {
+          "temperature": 0.3525,
+          "salinity": 0.0253,
+          "oxygen": 0.05,
+          "ph": 0.232,
+          "turbidity": 1.0
+        }
+      }
+    },
+    {
+      "stationCode": "pdbbywq",
+      "stationName": "Bayview Channel",
+      "reserveName": "Padilla Bay NERR, WA",
+      "lat": 48.496139,
+      "lng": -122.502114,
+      "fileBytes": 203745,
+      "sha256": "334e8da3e956af846c70c3370e06d7d75d0dcf0af7c3cf649edadd8d29d25b0f",
+      "totalRows": 2880,
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "duplicateTimestamps": 0,
+      "samplingIntervalMinutes": {
+        "15.0": 2879
+      },
+      "temporalGapsGt15Min": 0,
+      "maxTemporalGapMinutes": 15.0,
+      "simultaneous5FeatureComplete": 2877,
+      "incompleteButRetained": 3,
+      "features": {
+        "temperature": {
+          "column": "Temp",
+          "usableCount": 2878,
+          "missingCount": 2,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 8.4,
+          "q25": 10.8,
+          "median": 11.3,
+          "q75": 12.3,
+          "max": 14.5
+        },
+        "salinity": {
+          "column": "Sal",
+          "usableCount": 2877,
+          "missingCount": 3,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 29.1,
+          "q25": 30.1,
+          "median": 30.4,
+          "q75": 30.6,
+          "max": 30.9
+        },
+        "oxygen": {
+          "column": "DO_mgl",
+          "usableCount": 2877,
+          "missingCount": 3,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 4.9,
+          "q25": 6.9,
+          "median": 7.6,
+          "q75": 8.1,
+          "max": 9.9
+        },
+        "ph": {
+          "column": "pH",
+          "usableCount": 2878,
+          "missingCount": 2,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 7.5,
+          "q25": 7.7,
+          "median": 7.7,
+          "q75": 7.8,
+          "max": 7.9
+        },
+        "turbidity": {
+          "column": "Turb",
+          "usableCount": 2878,
+          "missingCount": 2,
+          "qcRejectedCount": 0,
+          "outOfBoundsCount": 0,
+          "min": 1.0,
+          "q25": 2.0,
+          "median": 2.0,
+          "q75": 3.0,
+          "max": 62.0
+        }
+      },
+      "flagDistribution": {
+        "F_Temp": {
+          "0": 2878,
+          "NA": 2
+        },
+        "F_Sal": {
+          "0": 2877,
+          "NA": 3
+        },
+        "F_DO_mgl": {
+          "0": 2877,
+          "NA": 3
+        },
+        "F_pH": {
+          "0": 2878,
+          "NA": 2
+        },
+        "F_Turb": {
+          "0": 2878,
+          "NA": 2
+        }
+      },
+      "correlations": {
+        "temperature": {
+          "temperature": 1.0,
+          "salinity": -0.1266,
+          "oxygen": -0.1989,
+          "ph": -0.1908,
+          "turbidity": 0.0242
+        },
+        "salinity": {
+          "temperature": -0.1266,
+          "salinity": 1.0,
+          "oxygen": -0.3732,
+          "ph": -0.008,
+          "turbidity": -0.1921
+        },
+        "oxygen": {
+          "temperature": -0.1989,
+          "salinity": -0.3732,
+          "oxygen": 1.0,
+          "ph": 0.6799,
+          "turbidity": 0.15
+        },
+        "ph": {
+          "temperature": -0.1908,
+          "salinity": -0.008,
+          "oxygen": 0.6799,
+          "ph": 1.0,
+          "turbidity": -0.13
+        },
+        "turbidity": {
+          "temperature": 0.0242,
+          "salinity": -0.1921,
+          "oxygen": 0.15,
+          "ph": -0.13,
+          "turbidity": 1.0
+        }
+      }
+    }
+  ],
+  "argo": {
+    "core_argo_2025_01_01": {
+      "file": "data/scientific/argo_sample_2025_01_01.csv",
+      "totalRows": 40,
+      "columns": [
+        "platform_number",
+        "time",
+        "latitude",
+        "longitude",
+        "pres",
+        "temp",
+        "psal",
+        "doxy"
+      ],
+      "nonNullCounts": {
+        "platform_number": 40,
+        "time": 40,
+        "latitude": 40,
+        "longitude": 40,
+        "pres": 40,
+        "temp": 40,
+        "psal": 0,
+        "doxy": 0
+      },
+      "simultaneous5FeatureMlEligible": 0,
+      "reasonIneligible": "Core Argo lacks ph & turbidity (and sample has 0 psal/doxy); BGC-Argo has bbp700 (m^-1 optical backscatter) rather than calibrated NTU turbidity."
+    },
+    "bgc_argo_2025_01_01": {
+      "file": "data/scientific/bgc_argo_sample_2025_01_01.csv",
+      "totalRows": 120,
+      "columns": [
+        "platform_number",
+        "time",
+        "latitude",
+        "longitude",
+        "pres",
+        "temp",
+        "psal",
+        "doxy",
+        "ph_in_situ_total",
+        "bbp700"
+      ],
+      "nonNullCounts": {
+        "platform_number": 120,
+        "time": 120,
+        "latitude": 120,
+        "longitude": 120,
+        "pres": 120,
+        "temp": 120,
+        "psal": 120,
+        "doxy": 120,
+        "ph_in_situ_total": 120,
+        "bbp700": 120
+      },
+      "simultaneous5FeatureMlEligible": 0,
+      "reasonIneligible": "Core Argo lacks ph & turbidity (and sample has 0 psal/doxy); BGC-Argo has bbp700 (m^-1 optical backscatter) rather than calibrated NTU turbidity."
+    }
+  }
+}

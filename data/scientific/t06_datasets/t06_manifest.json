@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "1.0.0",
+  "featureOrder": [
+    "temperature",
+    "ph",
+    "salinity",
+    "oxygen",
+    "turbidity"
+  ],
+  "splitStrategy": "station_and_chronological_time_block (zero random row-level leakage)",
+  "missingDataPolicy": "Only simultaneous 5-feature QAQC-approved rows included; no imputation.",
+  "qcRules": "NOAA NERRS F_* in {0, 1, 4, 5}; plausibility bounds enforced.",
+  "labelProvenance": "Observed splits are unlabelled (no ground-truth pollution labels); synthetic benchmark is explicitly labelled SYNTHETIC.",
+  "splits": {
+    "train": {
+      "file": "data/scientific/t06_datasets/t06_train_candidates.csv",
+      "rows": 3835,
+      "stations": [
+        "apaebwq",
+        "pdbbywq"
+      ],
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-20 23:45",
+      "sha256": "cdc7fb455e862ee78bc2dd3afee15533ca5272c82f380a208c475583dd2aeab1"
+    },
+    "val": {
+      "file": "data/scientific/t06_datasets/t06_val_candidates.csv",
+      "rows": 2400,
+      "stations": [
+        "apaebwq",
+        "elksmwq",
+        "pdbbywq"
+      ],
+      "dateStart": "2025-10-01 00:00",
+      "dateEnd": "2025-10-25 23:45",
+      "sha256": "d2c8287409508cfacb69064f5846887df702cf63d1e4ef3b0d82da9d9dfa550e"
+    },
+    "test": {
+      "file": "data/scientific/t06_datasets/t06_test_candidates.csv",
+      "rows": 1248,
+      "stations": [
+        "apaebwq",
+        "elksmwq",
+        "pdbbywq"
+      ],
+      "dateStart": "2025-10-16 00:00",
+      "dateEnd": "2025-10-30 23:45",
+      "sha256": "72388661f064ab940d0e6a5c37db7024967de44a6e378b771f00dd143be52b1f"
+    }
+  },
+  "syntheticBenchmark": {
+    "file": "data/scientific/t06_datasets/t06_synthetic_benchmark.csv",
+    "rows": 800,
+    "sha256": "b76346bedebd1ddaa1aaeb606f9cc0940e839cd48bdbeec3479e23dd9eb3f841",
+    "seed": 42
+  }
+}

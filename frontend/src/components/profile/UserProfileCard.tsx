@@ -117,8 +117,10 @@ export function UserProfileCard() {
     );
   }
 
-  const displayName = profile.fullName || user?.name || "DeepSea Admin";
-  const displayEmail = profile.email || user?.email || "admin@deepsea.io";
+  // Neutral fallbacks only. A logged-out visitor must not be shown an
+  // administrator identity the session layer never verified.
+  const displayName = profile.fullName || user?.name || "Guest";
+  const displayEmail = profile.email || user?.email || "Not signed in";
   const displayAvatar = profile.avatar || user?.avatar || "";
 
   return (

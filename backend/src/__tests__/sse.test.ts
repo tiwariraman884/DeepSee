@@ -3,7 +3,14 @@
  * Uses a mock Express Response (the manager only needs setHeader/flushHeaders/
  * write, which we record so the framing itself can be asserted).
  */
-import { sseManager } from "../lib/sseManager";
+import { sseManager, MAX_SSE_CLIENTS } from "../lib/sseManager";
+
+/** addClient() now returns null at capacity; these fixtures assert a real id. */
+function addClientOrFail(res: any): string {
+  const id = sseManager.addClient(res);
+  if (id === null) throw new Error("SSE connection cap reached unexpectedly");
+  return id;
+}
 
 function mockRes(): { res: any; written: string[]; end: () => void } {
   const written: string[] = [];
@@ -27,7 +34,7 @@ function mockRes(): { res: any; written: string[]; end: () => void } {
 describe("sseManager", () => {
   it("registers a client and sends the initial 'connected' event", () => {
     const { res, written } = mockRes();
-    const id = sseManager.addClient(res);
+    const id = addClientOrFail(res);
     expect(id).toMatch(/^sse-\d+-\d+$/);
     expect(written.some((c) => c.includes("event: connected\n"))).toBe(true);
     sseManager.removeClient(id);
@@ -35,7 +42,7 @@ describe("sseManager", () => {
 
   it("broadcast frames use canonical SSE format (event + data lines)", () => {
     const { res, written } = mockRes();
-    const id = sseManager.addClient(res);
+    const id = addClientOrFail(res);
     const before = written.length;
 
     sseManager.broadcast("inspection_started", { inspectionId: "insp-1", mission: "Marine Threat Inspection" });
@@ -48,7 +55,7 @@ describe("sseManager", () => {
 
   it("all canonical inspection lifecycle events reach the client", () => {
     const { res, written } = mockRes();
-    const id = sseManager.addClient(res);
+    const id = addClientOrFail(res);
     const before = written.length;
 
     const events: [string, unknown][] = [
@@ -74,7 +81,7 @@ describe("sseManager", () => {
 
   it("removing a client stops further delivery and updates stats", () => {
     const { res, written } = mockRes();
-    const id = sseManager.addClient(res);
+    const id = addClientOrFail(res);
     const total = sseManager.getStats().activeClients;
     sseManager.removeClient(id);
     expect(sseManager.getStats().activeClients).toBe(total - 1);
@@ -86,13 +93,13 @@ describe("sseManager", () => {
 
   it("survives a client whose write throws (dead connection cleanup)", () => {
     const good = mockRes();
-    const goodId = sseManager.addClient(good.res);
+    const goodId = addClientOrFail(good.res);
 
     const badRes: any = {
       ...mockRes().res,
       write: () => { throw new Error("EPIPE"); },
     };
-    const badId = sseManager.addClient(badRes);
+    const badId = addClientOrFail(badRes);
     const goodBefore = good.written.length;
 
     expect(() => sseManager.broadcast("sensor_update", { sensorId: "s-x" })).not.toThrow();
@@ -104,5 +111,25 @@ describe("sseManager", () => {
     );
     sseManager.removeClient(goodId);
     sseManager.removeClient(badId);
+  });
+
+  it("refuses connections beyond MAX_SSE_CLIENTS without writing SSE headers", () => {
+    // Fill to the cap, then assert the next client is rejected with null (the
+    // route turns that into a 503) instead of being silently accepted.
+    const opened: string[] = [];
+    while (sseManager.getStats().activeClients < MAX_SSE_CLIENTS) {
+      const id = sseManager.addClient(mockRes().res);
+      if (id === null) break;
+      opened.push(id);
+    }
+    expect(sseManager.getStats().activeClients).toBe(MAX_SSE_CLIENTS);
+
+    const rejected = mockRes();
+    expect(sseManager.addClient(rejected.res)).toBeNull();
+    // Nothing was written: a 200 + immediate close would look like a stream.
+    expect(rejected.written).toHaveLength(0);
+
+    for (const id of opened) sseManager.removeClient(id);
+    expect(sseManager.getStats().activeClients).toBe(0);
   });
 });

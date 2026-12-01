@@ -158,13 +158,26 @@ class SpeciesClassifierWorker {
   }
 
   stop() {
-    try {
-      this.proc?.stdin.write(JSON.stringify({ action: "shutdown" }) + "\n");
-      this.proc?.kill();
-    } catch {
-      /* already gone */
-    }
+    const proc = this.proc;
     this.proc = null;
+    if (!proc) return;
+    try {
+      proc.stdin?.write(JSON.stringify({ action: "shutdown" }) + "\n");
+    } catch { /* already closed */ }
+    // See mlWorker.stop(): `kill()` + dropping the reference is not enough on
+    // Windows. The child is terminated, but the parent's pipe sockets stay open
+    // and keep the Jest worker alive long after the test finished — this is what
+    // produced "Jest did not exit one second after the test run" (a late
+    // "[SpeciesWorker] READY" printed ~17s after the last assertion).
+    try { proc.stdin?.end(); } catch { /* already closed */ }
+    try { proc.stdin?.destroy(); } catch { /* already destroyed */ }
+    try { proc.stdout?.destroy(); } catch { /* already destroyed */ }
+    try { proc.stderr?.destroy(); } catch { /* already destroyed */ }
+    try { proc.unref?.(); } catch { /* already unref'd */ }
+    try { proc.kill(); } catch { /* already exited */ }
+    // Surface a pending start() immediately instead of letting it wait for the
+    // 180s safety-net timer.
+    this.readyReject?.(new Error("worker stopped"));
   }
 }
 
