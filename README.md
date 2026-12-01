@@ -2,35 +2,19 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)](https://github.com/tiwariraman884/DeepSee/actions)
-[![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
-[![Python](https://img.shields.io/badge/Python-3.9***REMOVED***-blue.svg)](https://www.python.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.4-black?logo=next.js)](https://nextjs.org/)
+[![Python](https://img.shields.io/badge/Python-3.11***REMOVED***-blue.svg)](https://www.python.org/)
 
-> ## ⚠️ Status: stabilised prototype — not production-ready
+> ## ⚠️ Status: Release Candidate (***REMOVED***PUBLIC_DEPLOYMENT_BLOCKED***REMOVED*** pending operator & scientific gates)
 >
-> This repository is an **engineering prototype**. Please read this before
-> relying on anything it displays:
+> **DeepSea Guardian** has completed integrated software verification (***REMOVED***T08***REMOVED*** ***REMOVED*** ***REMOVED***RFPC-A/B/C***REMOVED***), with **32/45** FPC items resolved and **13** remaining operator-dependent, long-duration (***REMOVED***72h***REMOVED*** soak), or scientific-evidence items. Please note:
 >
-> - **No real ocean data.** The anomaly model was trained on a dataset produced
->   by ***REMOVED***ml/generate_dataset.py***REMOVED*** (***REMOVED***random.uniform***REMOVED*** over hand-picked ranges). Its
->   published metrics (P 0.811 / R 0.702 / F1 0.752) are **synthetic-validation**
->   results, not field performance.
-> - **No satellite pipeline.** Despite older copy, nothing ingests Sentinel-2,
->   Landsat or MODIS.
-> - **No hardware validation.** There is no evidence in this repository of a
->   sustained physical deployment.
-> - **Drone inspections and camera feeds are SIMULATED**, and are labelled as such
->   in the UI.
-> - **The pollution "forecast" is an illustrative severity projection** from a
->   synthetic-data model. It has no currents/wind/bathymetry input and cannot
->   predict spill movement.
-> - **The reference deployment is Docker Compose** (single backend process).
->   Vercel cannot run the ingestion pipeline; ***REMOVED***/api/sensors/ingest***REMOVED*** returns
->   ***REMOVED***503 INGEST_UNAVAILABLE***REMOVED*** there rather than pretending to queue.
-> - **A leaked admin credential remains in Git history.** Rotate it — see
->   [***REMOVED***docs/audit/CREDENTIAL_ROTATION.md***REMOVED***](docs/audit/CREDENTIAL_ROTATION.md).
->
-> Full evidence, executed commands and remaining limitations:
-> [***REMOVED***docs/audit/FINAL_RELEASE_REPORT.md***REMOVED***](docs/audit/FINAL_RELEASE_REPORT.md).
+> - **Environmental Anomaly Models:** ***REMOVED***ml/anomaly_model.pkl***REMOVED*** (deep-ocean, synthetic baseline) and ***REMOVED***ml/coastal_anomaly_model.pkl***REMOVED*** (trained on unlabelled NOAA NERRS SWMP stations ***REMOVED***apaebwq***REMOVED***, ***REMOVED***elksmwq***REMOVED***, ***REMOVED***pdbbywq***REMOVED***) are **AI-assisted screening models** (***REMOVED***FPC-016***REMOVED*** remains ***REMOVED***OPEN***REMOVED***: unvalidated for general pollution ground truth; unvalidated observed stations return ***REMOVED***MODEL_NOT_APPLICABLE***REMOVED***).
+> - **Species Classifier:** CPU-only **MobileNetV3-Small** (***REMOVED***ml/species_classifier.pt***REMOVED***, 23 classes) with Random Forest fallback (***REMOVED***ml/species_classifier.pkl***REMOVED***) and ***REMOVED***IDENTIFIED***REMOVED*** / ***REMOVED***UNCERTAIN***REMOVED*** / ***REMOVED***UNSUPPORTED_INPUT***REMOVED*** / ***REMOVED***INVALID_INPUT***REMOVED*** states (***REMOVED***FPC-029***REMOVED*** remains ***REMOVED***OPEN***REMOVED***: real-world OOD evaluation shows high false acceptance on unsupported taxa).
+> - **No satellite pipeline & no physical marine field validation:** Drone inspections and camera feeds are **simulated** and labelled as such in the UI.
+> - **Pollution "forecast":** Ridge regression severity projection (***REMOVED***notAPhysicalForecast: true***REMOVED***); does not model ocean currents or spill dispersion.
+> - **Reference Deployment:** 6-service Docker Compose stack (***REMOVED***postgres:16-alpine***REMOVED***, ***REMOVED***backend***REMOVED***, ***REMOVED***frontend***REMOVED***, ***REMOVED***nginx:1.31.10-alpine***REMOVED***, ***REMOVED***prometheus***REMOVED***, ***REMOVED***grafana***REMOVED***).
+> - **Closure & Blockers:** See [***REMOVED***docs/production/FINAL_PRODUCTION_CLOSURE.md***REMOVED***](docs/production/FINAL_PRODUCTION_CLOSURE.md), [***REMOVED***docs/production/PENDING_ISSUES_REGISTER.md***REMOVED***](docs/production/PENDING_ISSUES_REGISTER.md), and [***REMOVED***docs/production/OPERATOR_ACTIONS.md***REMOVED***](docs/production/OPERATOR_ACTIONS.md).
 
 **DeepSea Guardian (DeepSee)** is an AI-powered marine monitoring prototype. It ingests water-quality telemetry, flags statistical anomalies, and coordinates a simulated drone-response workflow end to end, with an illustrative severity projection. It is a working prototype of that architecture, not a deployed ocean-monitoring service — see the status box above.
 
@@ -104,7 +88,7 @@ It is designed to demonstrate the loop: **sensor telemetry → anomaly score →
 
 ***REMOVED******REMOVED******REMOVED***text
 ┌─────────────────────────────────────────────────────────────────────┐
-│                        FRONTEND (Next.js 15 ***REMOVED*** React 19)             │
+│                        FRONTEND (Next.js 16 ***REMOVED*** React 19)             │
 │                                                                     │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐           │
 │  │Dashboard │  │Ocean Map │  │Species   │  │Drone     │           │
@@ -127,8 +111,8 @@ It is designed to demonstrate the loop: **sensor telemetry → anomaly score →
 │  │        │                                              │          │
 │  │        ▼                                              │          │
 │  │  ┌──────────────┐                                     │          │
-│  │  │ SQLite (WAL) │                                     │          │
-│  │  │ Telemetry DB │                                     │          │
+│  │  │ PostgreSQL 16│  (Outbox, Missions, Audit, Telemetry)│          │
+│  │  │ / SQLite Dev │                                     │          │
 │  │  └──────────────┘                                     │          │
 │  └───────────────────────────────────────────────────────┘          │
 │                              │                                      │
@@ -152,23 +136,23 @@ It is designed to demonstrate the loop: **sensor telemetry → anomaly score →
 ## 🛠️ Tech Stack
 
 ### Frontend
-- **Framework**: Next.js 15.1 (App Router), React 19
+- **Framework**: Next.js 16.4.6 (App Router), React 19
 - **Styling**: Tailwind CSS, Vanilla CSS animations, Glassmorphism design tokens
 - **State Management**: Zustand (App Store, Auth Store, Alerts Store)
-- **Maps**: Leaflet, React-Leaflet, CartoDB Dark Matter basemaps
+- **Maps**: Leaflet, React-Leaflet, OpenStreetMap / CartoDB basemaps, NOAA NERRS & Argo GIS layers
 
 ### Backend
-- **Runtime**: Node.js v20***REMOVED***, Express (TypeScript)
-- **Database**: SQLite (***REMOVED***better-sqlite3***REMOVED***) for persistent missions, telemetry, and alerts
-- **Inter-Process Communication**: Node.js ***REMOVED***child_process***REMOVED*** execution of Python ML subroutines
-- **Validation**: Zod schema validation on all API inputs
+- **Runtime**: Node.js v22, Express 5 (TypeScript)
+- **Database**: PostgreSQL 16 (***REMOVED***pg.Pool***REMOVED***, durable transactional outbox, migrations ***REMOVED***001***REMOVED***–***REMOVED***005***REMOVED***; SQLite retained for local dev/tests)
+- **Inter-Process Communication**: Node.js ***REMOVED***child_process***REMOVED*** NDJSON workers (***REMOVED***predict_server.py***REMOVED***, ***REMOVED***classify_species_server.py***REMOVED***)
+- **Validation**: Zod v4 schema validation on all API inputs
 
 ### Machine Learning & Data Science
-- **Environment**: Python 3.9***REMOVED***
-- **Libraries**: Scikit-Learn, NumPy, Pandas, Pillow (PIL), Joblib, PyTorch, torchvision
+- **Environment**: Python 3.11***REMOVED*** (3.13 in Docker runtime)
+- **Libraries**: Scikit-Learn (***REMOVED***1.9.0***REMOVED***), NumPy (***REMOVED***2.5.1***REMOVED***), Pandas (***REMOVED***3.0.5***REMOVED***), Pillow (***REMOVED***13.0.0***REMOVED***), Joblib (***REMOVED***1.5.3***REMOVED***), CPU-only PyTorch (***REMOVED***2.15.0***REMOVED***cpu***REMOVED***) & torchvision
 - **Models**:
-  - ***REMOVED***ml/anomaly_model.pkl***REMOVED***: Isolation Forest for water quality telemetry.
-  - ***REMOVED***ml/species_classifier.pt***REMOVED***: Transfer-learned MobileNetV3-Small classifier.
+  - ***REMOVED***ml/anomaly_model.pkl***REMOVED*** & ***REMOVED***ml/coastal_anomaly_model.pkl***REMOVED***: Isolation Forest anomaly screening with domain/station applicability guards.
+  - ***REMOVED***ml/species_classifier.pt***REMOVED*** & ***REMOVED***ml/species_classifier.pkl***REMOVED***: MobileNetV3-Small (23 classes) with Random Forest fallback and uncertainty gating.
 
 ---
 
@@ -211,12 +195,12 @@ npm run dev:frontend   # Next.js dashboard  → http://localhost:3000
 npm run dev:backend    # Express API ***REMOVED*** SSE → http://localhost:5000
 ***REMOVED******REMOVED******REMOVED***
 
-### Docker (One-Command Setup)
+### Docker (Recommended 6-Service Stack)
 
 ***REMOVED******REMOVED******REMOVED***bash
-docker-compose up --build
+docker compose --profile monitoring --profile proxy up -d --wait
 ***REMOVED******REMOVED******REMOVED***
-This starts both the backend (port 5000) and frontend (port 3000) in containers.
+Starts PostgreSQL 16, Backend, Frontend, Nginx reverse proxy (***REMOVED***127.0.0.1:8080***REMOVED***), Prometheus (***REMOVED***127.0.0.1:9090***REMOVED***), and Grafana (***REMOVED***127.0.0.1:3001***REMOVED***) using non-root containers (***REMOVED***uid=1000***REMOVED***).
 
 ### How to Demo
 1. **Open Mission Control**: Go to ***REMOVED***http://localhost:3000***REMOVED***.
@@ -227,20 +211,14 @@ This starts both the backend (port 5000) and frontend (port 3000) in containers.
 
 ---
 
-## 🛡️ Security & Best Practices
-- **Authentication**: HMAC-SHA256 session tokens (mandatory ***REMOVED***exp***REMOVED***, constant-time
-  verification) in httpOnly, SameSite=Lax cookies; ***REMOVED***Secure***REMOVED*** in production.
-- **Input Validation**: Zod schemas validate API request bodies; the PyTorch/
-  sklearn scripts receive structured JSON, not interpolated strings.
-- **Authorisation**: two roles (***REMOVED***user***REMOVED***, ***REMOVED***admin***REMOVED***); admin-only routes enforced
-  server-side; device credentials bound to a single sensor id.
-- **Rate Limiting**: 100 req/min per IP, 5 req/min for auth attempts.
-- **Secrets**: ***REMOVED***.env***REMOVED*** and database files are git-ignored; the server refuses to
-  start without ***REMOVED***AUTH_SECRET***REMOVED***.
-- **Graceful Degradation**: a failed ML inference stores telemetry and reports
-  ***REMOVED***modelStatus: "unavailable"***REMOVED*** — it never reports "normal".
-- **Not implemented**: MFA, SSO, audit logging, replay protection, ingestion
-  idempotency. Do not assume them.
+## 🛡️ Security & Reliability
+- **Authentication**: HMAC-SHA256 session tokens (***REMOVED***exp***REMOVED*** enforced, constant-time verification) in ***REMOVED***HttpOnly***REMOVED***, ***REMOVED***SameSite=Lax***REMOVED*** cookies (***REMOVED***Secure***REMOVED*** over HTTPS).
+- **Signed Telemetry (Protocol v2)**: HMAC-SHA256 ***REMOVED*** timestamp freshness (***REMOVED***±120s***REMOVED***) ***REMOVED*** atomic ***REMOVED***device_nonces***REMOVED*** replay protection ***REMOVED*** DB-backed ***REMOVED***device_credentials***REMOVED*** rotation/revocation.
+- **Input Validation & Audit**: Zod schemas validate request bodies; persistent audit logs record auth, device, mission, and admin actions.
+- **Layered Rate Limiting**: Pre-auth IP burst guard ***REMOVED*** post-auth per-device rate limiting.
+- **Secrets & Scans**: Fail-closed ***REMOVED***AUTH_SECRET***REMOVED*** and PostgreSQL requirement in production; ***REMOVED***secret-scan.js***REMOVED*** & Trivy container scanning.
+- **Non-Operational Manual Screening**: ***REMOVED***POST /api/sensors/predict***REMOVED*** runs experimental screening only (***REMOVED***operational: false***REMOVED***) without dispatching drones.
+- **Not implemented**: MFA, SSO.
 
 ---
 
