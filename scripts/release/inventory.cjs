@@ -37,17 +37,31 @@ function plan(config) {
       localReference: s.image || `${PROJECT}-${service}`, dockerfile: s.build?.dockerfile || null };
   });
 }
+class ImageMetadataError extends Error {
+  constructor(code, message) { super(message); this.code=code; }
+}
 function inspectImage(entry, raw) {
-  requireThat(Array.isArray(raw) && raw.length === 1, `Unexpected image inspect result: ${entry.component}`);
+  const valid = (ok, code, message) => { if (!ok) throw new ImageMetadataError(code,message); };
+  valid(Array.isArray(raw) && raw.length === 1, 'INSPECT_COUNT', 'Unexpected image inspect result');
   const i = raw[0];
-  requireThat(IMAGE_ID.test(i.Id || '') && Number.isSafeInteger(i.Size) && i.Size > 0 && i.Config && typeof i.Config.User === 'string', `Invalid image metadata: ${entry.component}`);
-  const repoDigests = i.RepoDigests || [];
-  requireThat(Array.isArray(repoDigests) && repoDigests.every(d => typeof d === 'string' && PIN.test(d)), 'Invalid registry digests');
+  valid(i && typeof i === 'object' && !Array.isArray(i), 'INSPECT_OBJECT', 'Invalid image metadata object');
+  valid(typeof i.Id === 'string' && IMAGE_ID.test(i.Id), 'IMAGE_ID', 'Invalid image metadata ID');
+  valid(Number.isSafeInteger(i.Size) && i.Size > 0, 'IMAGE_SIZE', 'Invalid image metadata size');
+  valid(i.Config && typeof i.Config === 'object' && !Array.isArray(i.Config), 'IMAGE_CONFIG', 'Invalid image metadata Config');
+  // Engine API v1.52+ omits unset Config.User. Empty string means no configured
+  // USER (root default at container creation, not proof of effective process UID).
+  const runtimeUser = Object.hasOwn(i.Config,'User') ? i.Config.User : '';
+  valid(typeof runtimeUser === 'string', 'IMAGE_USER', 'Invalid image metadata User');
+  const repoDigests = i.RepoDigests ?? [];
+  valid(Array.isArray(repoDigests) && repoDigests.every(d => typeof d === 'string' && PIN.test(d)), 'REPO_DIGESTS', 'Invalid registry digests');
   if (entry.origin === 'pull') {
+    valid(typeof entry.configuredReference === 'string' && PIN.test(entry.configuredReference), 'UPSTREAM_PIN', 'Missing immutable upstream pin');
     const digest = entry.configuredReference.split('@')[1];
-    requireThat(repoDigests.some(d => d.split('@')[1] === digest), `Upstream digest mismatch: ${entry.component}`);
+    // Preserve exact configured digest matching. Never equate a local image ID
+    // or platform manifest descriptor with the configured registry digest.
+    valid(repoDigests.some(d => d.split('@')[1] === digest), 'UPSTREAM_DIGEST_MISMATCH', 'Upstream digest mismatch');
   }
-  return {...entry, localImageId:i.Id, registryDigests:repoDigests, sizeBytes:i.Size, runtimeUser:i.Config.User};
+  return {...entry, localImageId:i.Id, registryDigests:repoDigests, sizeBytes:i.Size, runtimeUser};
 }
 function writeJson(dir, name, value) {
   fs.writeFileSync(path.join(dir,name), JSON.stringify(value,null,2)+'\n', {flag:'wx'});
@@ -122,5 +136,5 @@ function writeManifest(dir, images, env, commit) {
   writeJson(dir,'release-manifest.json',manifest);
   return manifest;
 }
-module.exports={COMPONENTS,PROJECT,SCANNER,plan,inspectImage,validateReports,writeManifest,collect,composeArgs};
+module.exports={ImageMetadataError,COMPONENTS,PROJECT,SCANNER,plan,inspectImage,validateReports,writeManifest,collect,composeArgs};
 if(require.main===module){try{collect();console.log('PASS: eight-image inventory collected; RELEASE_NOT_ELIGIBLE');}catch(e){console.error('Release inventory failed:',e.message);process.exitCode=1;}}
