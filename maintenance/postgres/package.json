@@ -1,0 +1,8 @@
+{
+    "private":  true,
+    "name":  "deepsea-postgres-maintenance",
+    "version":  "1.0.0",
+    "dependencies":  {
+                         "pg":  "8.23.1"
+                     }
+}

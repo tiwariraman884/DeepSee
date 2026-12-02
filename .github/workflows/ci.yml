@@ -173,7 +173,7 @@ jobs:
           POSTGRES_PASSWORD: ci_build_placeholder
           AUTH_SECRET: ci-build-auth-secret-at-least-32-bytes-long
           GRAFANA_ADMIN_PASSWORD: ci_build_only_placeholder
-        run: docker compose build backend frontend
+        run: docker compose --profile sqlite-maintenance --profile pg-maintenance --profile proxy --profile monitoring build backend frontend sqlite-maintenance pg-maintenance proxy grafana
 
   production-deploy-approval-gate:
     name: Production Deploy (Manual Approval Required)

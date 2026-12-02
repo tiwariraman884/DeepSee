@@ -78,9 +78,8 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        # Needed at build time: the build evaluates rewrites and prerenders
-        # route shells (the session module throws without a secret).
-        - AUTH_SECRET=${AUTH_SECRET:?AUTH_SECRET must be set (see .env.example)}
+        # Build receives public configuration only.
+        # AUTH_SECRET is injected at runtime.
         - BACKEND_URL=http://backend:5000
         - NEXT_PUBLIC_CARTO_BASMAPS_KEY=${NEXT_PUBLIC_CARTO_BASMAPS_KEY:-}
     ports:
@@ -108,30 +107,44 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Nightly DB maintenance (backup, retention prune, incremental vacuum).
-  # Run manually or via host cron:
-  #   docker compose --profile ops run --rm maintenance
-  maintenance:
+  # Explicit legacy SQLite maintenance.
+  sqlite-maintenance:
     build:
       context: .
-      dockerfile: backend/Dockerfile
-    env_file:
-      - path: .env
-        required: false
+      dockerfile: maintenance/sqlite/Dockerfile
     environment:
-      - DEEPSEA_DATA_DIR=/app/.data
+      DEEPSEA_DATA_DIR: /app/.data
     volumes:
       - backend-data:/app/.data
-    command:
-      - node
-      - /app/scripts/db-maintenance.js
-      - --backup
-      - /app/.data/backups
-      - --backup-retain
-      - --prune-readings
-      - "90"
-      - --incremental-vacuum
-    profiles: ["ops"]
+    command: ["node", "/app/scripts/db-maintenance.js", "--report"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    profiles: ["sqlite-maintenance"]
+
+  # Encrypted PostgreSQL backup.
+  pg-maintenance:
+    build:
+      context: .
+      dockerfile: maintenance/postgres/Dockerfile
+    environment:
+      DATABASE_URL: "${PG_MAINTENANCE_DATABASE_URL:-}"
+      BACKUP_ENCRYPTION_KEY: "${BACKUP_ENCRYPTION_KEY:-}"
+    volumes:
+      - postgres-backups:/app/backups
+    command: ["--backup-dir", "/app/backups", "--encrypt"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    profiles: ["pg-maintenance"]
 
   # Optional local observability stack (bound to 127.0.0.1 only):
   #   docker compose --profile monitoring up -d
@@ -148,7 +161,9 @@ services:
     profiles: ["monitoring"]
 
   grafana:
-    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    build:
+      context: .
+      dockerfile: deploy/grafana/Dockerfile
     ports:
       - "127.0.0.1:3001:3000"
     environment:
@@ -164,7 +179,9 @@ services:
   # Optional local reverse proxy for production-like staging (127.0.0.1:8080):
   #   docker compose --profile proxy up -d
   proxy:
-    image: nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+    build:
+      context: .
+      dockerfile: deploy/nginx/Dockerfile
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -181,4 +198,5 @@ services:
 volumes:
   backend-data:
   postgres-data:
+  postgres-backups:
 

@@ -2,13 +2,14 @@
 /**
  * PostgreSQL 16 Backup & Isolated Restore Tool (S02-06).
  *
- * Uses pg_dump (--format=custom) and pg_restore (via local binary or Docker
- * container fallback via PG_DOCKER_CONTAINER) without ever passing passwords in
- * CLI arguments or printing credentials.
+ * Uses local pg_dump and pg_restore binaries with scoped PGPASSWORD.
+ * Legacy Docker fallback is prohibited.
+ * Prefer RESTORE_DATABASE_URL over --restore-url to avoid credentials in argv.
  *
  * Usage:
  *   DATABASE_URL=postgresql://... node scripts/pg-backup-restore.js --backup-dir <dir>
- *   node scripts/pg-backup-restore.js --restore-from <file.dump> --restore-url <isolated-pg-url>
+ *   Configure DATABASE_URL, RESTORE_DATABASE_URL and BACKUP_ENCRYPTION_KEY.
+ *   node scripts/pg-backup-restore.js --restore-from <file.dump.enc> --confirm-isolated-target
  */
 const fs = require("fs");
 const path = require("path");
@@ -66,31 +67,52 @@ function decryptAes256Gcm(encBuf, rawKey) {
 
 function parsePgUrl(urlStr) {
   const u = new URL(urlStr);
+  const database = decodeURIComponent(u.pathname.slice(1));
+  const user = decodeURIComponent(u.username);
+  const password = decodeURIComponent(u.password);
+  const port = Number(u.port || 5432);
+
+  if (
+    !["postgres:", "postgresql:"].includes(u.protocol) ||
+    !/^[A-Za-z0-9_.-]+$/.test(u.hostname) ||
+    !/^[A-Za-z0-9_-]{1,63}$/.test(database) ||
+    !user ||
+    !password ||
+    u.search ||
+    u.hash ||
+    port < 1 ||
+    port > 65535
+  ) {
+    throw new Error("Ambiguous or unsupported PostgreSQL backup URL");
+  }
+
   return {
     host: u.hostname,
-    port: u.port || "5432",
-    user: decodeURIComponent(u.username || "postgres"),
-    password: decodeURIComponent(u.password || ""),
-    database: u.pathname.replace(/^\//, "") || "postgres",
+    port,
+    user,
+    password,
+    database
   };
 }
 
 function runPgTool(tool, toolArgs, pgInfo, extraOpts = {}) {
-  const container = process.env.PG_DOCKER_CONTAINER?.trim();
-  const env = { ...process.env, PGPASSWORD: pgInfo.password };
-  try {
-    return execFileSync(tool, toolArgs, { env, stdio: "pipe", ...extraOpts });
-  } catch (err) {
-    if (!container || err.code !== "ENOENT") throw err;
-    const dockerArgs = [
-      "exec", "-i",
-      "-e", `PGPASSWORD=${pgInfo.password}`,
-      container,
-      tool,
-      ...toolArgs,
-    ];
-    return execFileSync("docker", dockerArgs, { stdio: "pipe", ...extraOpts });
+  if (process.env.PG_DOCKER_CONTAINER?.trim()) {
+    throw new Error("Legacy Docker fallback is prohibited");
   }
+
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !name.toUpperCase().startsWith("PG")
+    )
+  );
+
+  env.PGPASSWORD = pgInfo.password;
+
+  return execFileSync(tool, toolArgs, {
+    env,
+    stdio: "pipe",
+    ...extraOpts
+  });
 }
 
 async function runBackup(backupDir) {
@@ -99,6 +121,18 @@ async function runBackup(backupDir) {
     console.error("✗ DATABASE_URL is required for --backup-dir");
     process.exit(1);
   }
+  if (process.env.PG_DOCKER_CONTAINER?.trim()) {
+    throw new Error("Legacy Docker fallback is prohibited");
+  }
+
+  const encKey = has("--encrypt")
+    ? process.env.BACKUP_ENCRYPTION_KEY?.trim()
+    : undefined;
+
+  if (has("--encrypt") && !encKey) {
+    throw new Error("A non-empty BACKUP_ENCRYPTION_KEY is required");
+  }
+
   const pgInfo = parsePgUrl(dbUrl);
   const absDir = path.resolve(backupDir);
   fs.mkdirSync(absDir, { recursive: true });
@@ -108,7 +142,7 @@ async function runBackup(backupDir) {
   const dest = path.join(absDir, `${backupId}.dump`);
   const destTmp = `${dest}.tmp`;
 
-  const pool = new Pool({ connectionString: dbUrl, connectionTimeoutMillis: 5000 });
+  const pool = new Pool({ ...pgInfo, connectionTimeoutMillis: 5000 });
   let pgVersion = "unknown";
   let schemaVersion = "none";
   try {
@@ -121,17 +155,23 @@ async function runBackup(backupDir) {
   }
 
   const t0 = Date.now();
-  const container = process.env.PG_DOCKER_CONTAINER?.trim();
-  const dumpArgs = container
-    ? ["-U", pgInfo.user, "-d", pgInfo.database, "--format=custom", "--no-owner", "--no-privileges"]
-    : ["-h", pgInfo.host, "-p", pgInfo.port, "-U", pgInfo.user, "-d", pgInfo.database, "--format=custom", "--no-owner", "--no-privileges"];
+  const dumpArgs = [
+    "-h", pgInfo.host,
+    "-p", String(pgInfo.port),
+    "-U", pgInfo.user,
+    "-d", pgInfo.database,
+    "--no-password",
+    "--format=custom",
+    "--no-owner",
+    "--no-privileges"
+  ];
 
-  const dumpBytes = runPgTool("pg_dump", dumpArgs, pgInfo, { maxBuffer: 256 * 1024 * 1024 });
-  const encKey = has("--encrypt") ? process.env.BACKUP_ENCRYPTION_KEY : undefined;
-  if (has("--encrypt") && !encKey) {
-    console.error("✗ BACKUP_ENCRYPTION_KEY is required when --encrypt is passed");
-    process.exit(1);
-  }
+  const dumpBytes = runPgTool(
+    "pg_dump",
+    dumpArgs,
+    pgInfo,
+    { maxBuffer: 256 * 1024 * 1024 }
+  );
   const finalDest = encKey ? `${dest}.enc` : dest;
   const finalTmp = `${finalDest}.tmp`;
   const outputBytes = encKey ? encryptAes256Gcm(dumpBytes, encKey) : dumpBytes;
@@ -235,9 +275,61 @@ async function runRestore(restoreFrom, restoreUrl) {
     console.error(`✗ Backup file not found: ${absFrom}`);
     process.exit(1);
   }
-  if (process.env.DATABASE_URL && path.normalize(restoreUrl) === path.normalize(process.env.DATABASE_URL)) {
-    console.error("✗ Refusing to restore over active DATABASE_URL");
-    process.exit(1);
+  const activeUrl = process.env.DATABASE_URL?.trim();
+
+  if (!activeUrl) {
+    throw new Error("DATABASE_URL is required for isolated restore");
+  }
+
+  if (process.env.PG_DOCKER_CONTAINER?.trim()) {
+    throw new Error("Docker fallback is prohibited for isolated restore");
+  }
+
+  function validatedIdentity(rawUrl) {
+    const u = new URL(rawUrl);
+    const database = decodeURIComponent(u.pathname.slice(1));
+
+    if (
+      !["postgres:", "postgresql:"].includes(u.protocol) ||
+      !u.hostname ||
+      !u.username ||
+      u.search ||
+      u.hash ||
+      !/^[A-Za-z0-9_.-]+$/.test(u.hostname) ||
+      !/^[A-Za-z0-9_-]{1,63}$/.test(database)
+    ) {
+      throw new Error("Ambiguous or unsupported PostgreSQL URL");
+    }
+
+    return {
+      host: u.hostname,
+      port: Number(u.port || 5432),
+      user: decodeURIComponent(u.username),
+      password: decodeURIComponent(u.password),
+      database
+    };
+  }
+
+  const active = validatedIdentity(activeUrl);
+  const target = validatedIdentity(restoreUrl);
+
+  const reserved = new Set([
+    "postgres",
+    "template0",
+    "template1",
+    "information_schema",
+    "pg_catalog"
+  ]);
+
+  if (
+    active.database.toLowerCase() === target.database.toLowerCase() ||
+    reserved.has(target.database.toLowerCase())
+  ) {
+    throw new Error("Refusing restore into active or reserved database");
+  }
+
+  if (!has("--confirm-isolated-target")) {
+    throw new Error("Explicit isolated target confirmation required");
   }
 
   const manifestPath = absFrom.replace(/\.dump(\.enc)?$/, ".manifest.json");
@@ -251,8 +343,7 @@ async function runRestore(restoreFrom, restoreUrl) {
     console.log(`▶ Checksum verified (${actual})`);
   }
 
-  const pgInfo = parsePgUrl(restoreUrl);
-  const container = process.env.PG_DOCKER_CONTAINER?.trim();
+  const pgInfo = target;
   const t0 = Date.now();
   let dumpInput = fs.readFileSync(absFrom);
   if (absFrom.endsWith(".enc")) {
@@ -263,14 +354,91 @@ async function runRestore(restoreFrom, restoreUrl) {
     }
     dumpInput = decryptAes256Gcm(dumpInput, encKey);
   }
-  const restoreArgs = container
-    ? ["-U", pgInfo.user, "-d", pgInfo.database, "--clean", "--if-exists", "--no-owner", "--no-privileges"]
-    : ["-h", pgInfo.host, "-p", pgInfo.port, "-U", pgInfo.user, "-d", pgInfo.database, "--clean", "--if-exists", "--no-owner", "--no-privileges"];
+  const guardPool = new Pool({
+    ...target,
+    connectionTimeoutMillis: 5000
+  });
 
-  runPgTool("pg_restore", restoreArgs, pgInfo, { input: dumpInput, maxBuffer: 256 * 1024 * 1024 });
+  try {
+    const guard = await guardPool.query(`
+      SELECT
+        current_database() AS database_name,
+        (
+          EXISTS (
+            SELECT 1 FROM pg_namespace
+            WHERE left(nspname, 3) <> 'pg_'
+              AND nspname NOT IN ('public', 'information_schema')
+          )
+          OR EXISTS (
+            SELECT 1 FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public'
+          )
+          OR EXISTS (
+            SELECT 1 FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public'
+          )
+          OR EXISTS (
+            SELECT 1 FROM pg_type t
+            JOIN pg_namespace n ON n.oid = t.typnamespace
+            WHERE n.nspname = 'public'
+          )
+          OR EXISTS (
+            SELECT 1 FROM pg_extension
+            WHERE extname <> 'plpgsql'
+          )
+          OR EXISTS (
+            SELECT 1 FROM pg_largeobject_metadata
+          )
+          OR EXISTS (
+            SELECT 1 FROM pg_event_trigger
+          )
+        ) AS populated
+    `);
+
+    const row = guard.rows[0];
+
+    if (
+      !row ||
+      row.database_name !== target.database ||
+      row.populated
+    ) {
+      throw new Error("Refusing restore into non-empty or unexpected database");
+    }
+  } finally {
+    await guardPool.end();
+  }
+
+  const restoreArgs = [
+    "-h", pgInfo.host,
+    "-p", String(pgInfo.port),
+    "-U", pgInfo.user,
+    "-d", pgInfo.database,
+    "--no-password",
+    "--single-transaction",
+    "--exit-on-error",
+    "--no-owner",
+    "--no-privileges"
+  ];
+
+  const restoreEnv = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !name.toUpperCase().startsWith("PG")
+    )
+  );
+
+  restoreEnv.PGPASSWORD = pgInfo.password;
+
+  runPgTool("pg_restore", restoreArgs, pgInfo, {
+    input: dumpInput,
+    maxBuffer: 256 * 1024 * 1024,
+    env: restoreEnv
+  });
+
   const durationMs = Date.now() - t0;
 
-  const pool = new Pool({ connectionString: restoreUrl, connectionTimeoutMillis: 5000 });
+  const pool = new Pool({ ...target, connectionTimeoutMillis: 5000 });
   try {
     const mig = await pool.query("SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1");
     const sensors = await pool.query("SELECT COUNT(*)::text c FROM sensors");
@@ -286,7 +454,10 @@ async function runRestore(restoreFrom, restoreUrl) {
     if (has("--backup-dir")) {
       await runBackup(valueOf("--backup-dir"));
     } else if (has("--restore-from")) {
-      await runRestore(valueOf("--restore-from"), valueOf("--restore-url"));
+      await runRestore(
+        valueOf("--restore-from"),
+        valueOf("--restore-url") || process.env.RESTORE_DATABASE_URL?.trim()
+      );
     } else {
       console.error("Usage: --backup-dir <dir> OR --restore-from <file.dump> --restore-url <pg-url>");
       process.exit(1);
