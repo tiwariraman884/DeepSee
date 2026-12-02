@@ -4,16 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       target_ref:
-        description: "Approved Git ref or commit SHA to package"
+        description: "Exact 40-character SHA of main at dispatch"
         required: true
-        default: "main"
+        type: string
       target_environment:
-        description: "Target deployment environment"
+        description: "Intended target (metadata only)"
         type: choice
-        options: ["staging", "production"]
-        default: "staging"
+        options: [staging, production]
+        default: staging
       dry_run:
-        description: "Build, scan, and generate manifest/SBOM without deploying"
+        description: "Evidence collection only; false is rejected"
         type: boolean
         default: true
 
@@ -22,76 +22,65 @@ permissions:
 
 jobs:
   release-artifacts:
-    name: Build, Scan & Package Release Manifest
+    name: Dry-run release evidence and fail-closed policy
     runs-on: ubuntu-latest
+    env:
+      REQUESTED_SHA: ${{ inputs.target_ref }}
+      REQUESTED_ENVIRONMENT: ${{ inputs.target_environment }}
+      REQUESTED_DRY_RUN: ${{ inputs.dry_run }}
     steps:
+      # Run before checking out any user-selected source.
+      - name: Validate immutable source and dry-run request
+        shell: bash
+        run: |
+          node <<'NODE'
+          // BEGIN_STAGE1_PREFLIGHT
+          const env = process.env;
+          function requireThat(ok, message) {
+            if (!ok) { console.error(message); process.exit(1); }
+          }
+          requireThat(env.REQUESTED_DRY_RUN === 'true', 'Only dry runs are permitted');
+          requireThat(env.GITHUB_EVENT_NAME === 'workflow_dispatch', 'Manual dispatch required');
+          requireThat(env.GITHUB_REF === 'refs/heads/main', 'Workflow must run from main');
+          requireThat(env.GITHUB_WORKFLOW_REF === `${env.GITHUB_REPOSITORY}/.github/workflows/cd.yml@refs/heads/main`, 'Untrusted workflow reference');
+          requireThat(/^[a-f0-9]{40}$/.test(env.REQUESTED_SHA || ''), 'Expected a full lowercase commit SHA');
+          requireThat(env.REQUESTED_SHA === env.GITHUB_SHA, 'Target must match the main revision at dispatch');
+          requireThat(['staging', 'production'].includes(env.REQUESTED_ENVIRONMENT), 'Invalid target environment');
+          console.log('PASS: immutable main dry-run request');
+          // END_STAGE1_PREFLIGHT
+          NODE
+
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target_ref }}
-
-      - name: Resolve checked-out source revision
-        id: git-meta
-        run: |
-          SHA=$(git rev-parse HEAD)
-          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
-          echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
 
+      - name: Verify checked-out revision and main ancestry
+        run: node scripts/release/stage1.cjs verify-source
+
       - name: Run repository secret scan
         run: node scripts/secret-scan.js --working-tree
 
-      - name: Build release container images
+      - name: Build, pull and assess configured images
         env:
-          POSTGRES_PASSWORD: ci_build_example_placeholder
-        run: |
-          docker build -t deepsea-backend:${{ steps.git-meta.outputs.sha }} -f backend/Dockerfile .
-          docker build -t deepsea-frontend:${{ steps.git-meta.outputs.sha }} -f frontend/Dockerfile .
+          POSTGRES_PASSWORD: ci_build_only_placeholder
+          AUTH_SECRET: ci_build_only_auth_secret_32_bytes_long
+          GRAFANA_ADMIN_PASSWORD: ci_build_only_placeholder
+          RELEASE_ARTIFACT_DIR: ${{ runner.temp }}/deepsea-release
+        run: node scripts/release/release.cjs collect
 
-      - name: Scan release images & generate SPDX SBOMs (Trivy)
-        run: |
-          mkdir -p release-artifacts
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --severity HIGH,CRITICAL --format json -o release-artifacts/trivy-backend.json deepsea-backend:${{ steps.git-meta.outputs.sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --severity HIGH,CRITICAL --format json -o release-artifacts/trivy-frontend.json deepsea-frontend:${{ steps.git-meta.outputs.sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --format spdx-json -o release-artifacts/sbom-backend.spdx.json deepsea-backend:${{ steps.git-meta.outputs.sha }}
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 image --format spdx-json -o release-artifacts/sbom-frontend.spdx.json deepsea-frontend:${{ steps.git-meta.outputs.sha }}
-
-      - name: Write release manifest
-        run: |
-          cat > release-artifacts/release-manifest.json <<EOF
-          {
-            "commit": "${{ steps.git-meta.outputs.sha }}",
-            "shortCommit": "${{ steps.git-meta.outputs.short_sha }}",
-            "ref": "${{ inputs.target_ref }}",
-            "environment": "${{ inputs.target_environment }}",
-            "dryRun": ${{ inputs.dry_run }},
-            "backendImage": "deepsea-backend:${{ steps.git-meta.outputs.sha }}",
-            "frontendImage": "deepsea-frontend:${{ steps.git-meta.outputs.sha }}",
-            "generatedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          }
-          EOF
+      - name: Independently verify release evidence
+        env:
+          RELEASE_ARTIFACT_DIR: ${{ runner.temp }}/deepsea-release
+        run: node scripts/release/release.cjs verify
 
       - uses: actions/upload-artifact@v4
         with:
-          name: deepsea-release-${{ steps.git-meta.outputs.sha }}
-          path: release-artifacts/
-
-  deploy:
-    name: Controlled Deploy (Manual Approval Gate)
-    runs-on: ubuntu-latest
-    needs: [release-artifacts]
-    environment: ${{ inputs.target_environment }}
-    if: ${{ !inputs.dry_run && vars.CD_DEPLOY_ENABLED == 'true' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.target_ref }}
-
-      - name: Operator-authorized deployment & post-deploy health check
-        run: |
-          echo "Authorized deployment target: ${{ vars.DEPLOY_HEALTH_URL }}"
-          if [ -n "${{ vars.DEPLOY_HEALTH_URL }}" ]; then
-            curl -fsS "${{ vars.DEPLOY_HEALTH_URL }}/api/ready"
-          fi
+          name: deepsea-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/deepsea-release/
+          if-no-files-found: error
