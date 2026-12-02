@@ -160,6 +160,8 @@ export function kickOutboxWorker(): void {
 // implementation deleted on age alone, which could strip the input a retrying
 // outbox event depended on and dead-letter it permanently.
 let retentionTimer: NodeJS.Timeout | null = null;
+let retentionInitialTimer: NodeJS.Timeout | null = null;
+let activeRetentionPromise: Promise<void> | null = null;
 
 async function pruneOldReadings(): Promise<void> {
   try {
@@ -175,14 +177,27 @@ async function pruneOldReadings(): Promise<void> {
   }
 }
 
+function runRetentionSweep(): void {
+  if (!isInitialized || activeRetentionPromise) return;
+
+  activeRetentionPromise = pruneOldReadings().finally(() => {
+    activeRetentionPromise = null;
+  });
+}
+
 function startRetentionSweep(): void {
   const MS_24H = 24 * 60 * 60 * 1000;
-  const initial = setTimeout(() => {
-    void pruneOldReadings();
-    retentionTimer = setInterval(() => { void pruneOldReadings(); }, MS_24H);
+
+  retentionInitialTimer = setTimeout(() => {
+    retentionInitialTimer = null;
+    if (!isInitialized) return;
+
+    retentionTimer = setInterval(runRetentionSweep, MS_24H);
     retentionTimer.unref?.();
+    runRetentionSweep();
   }, 60_000);
-  initial.unref?.();
+
+  retentionInitialTimer.unref?.();
 }
 
 /**
@@ -265,6 +280,10 @@ export function shutdownSensorPipelineForTests(): void {
     clearInterval(outboxTimer);
     outboxTimer = null;
   }
+  if (retentionInitialTimer) {
+    clearTimeout(retentionInitialTimer);
+    retentionInitialTimer = null;
+  }
   if (retentionTimer) {
     clearInterval(retentionTimer);
     retentionTimer = null;
@@ -279,6 +298,9 @@ export function shutdownSensorPipelineForTests(): void {
 
 export async function shutdownSensorPipelineAsync(): Promise<void> {
   shutdownSensorPipelineForTests();
+  if (activeRetentionPromise) {
+    await activeRetentionPromise;
+  }
   if (activeDrainPromise) {
     try {
       await activeDrainPromise;

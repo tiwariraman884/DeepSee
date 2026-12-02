@@ -37,9 +37,17 @@ assert.ok(rewrites.some(x => x.source === "/api/(.*)" && x.destination?.service 
 assert.ok(!rewrites.some(x => x.destination?.service === "ml"));
 assert.ok(rewrites.findIndex(x => x.source === "/api/(.*)") < rewrites.length - 1);
 
-const middleware = fs.readFileSync("frontend/src/middleware.ts", "utf8");
-assert.match(middleware, /runtime:\s*["']nodejs["']/,
-  "Vercel Services requires Node.js middleware, not the default Edge output");
+const proxyPath = "frontend/src/proxy.ts";
+assert.ok(fs.existsSync(proxyPath), "Missing Next.js Proxy");
+assert.ok(!fs.existsSync("frontend/src/middleware.ts"),
+  "Legacy Middleware must not coexist with Proxy");
+
+const proxy = fs.readFileSync(proxyPath, "utf8");
+assert.match(proxy, /export\s+(?:async\s+)?function\s+proxy\s*\(/);
+assert.match(proxy, /export\s+const\s+config\s*=/);
+assert.match(proxy, /matcher\s*:/);
+assert.doesNotMatch(proxy, /^\s*runtime\s*:/m,
+  "Next.js Proxy uses Node.js automatically; runtime config is unsupported");
 
 const config = fs.readFileSync("frontend/next.config.mjs", "utf8");
 assert.ok(config.includes("async rewrites()"));
