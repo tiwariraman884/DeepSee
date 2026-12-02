@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
 const { verifySource, readArtifact } = require('./stage1.cjs');
-const { COMPONENTS, SCANNER, plan, inspectImage, composeArgs } = require('./inventory.cjs');
+const { ImageMetadataError, COMPONENTS, SCANNER, plan, inspectImage, composeArgs } = require('./inventory.cjs');
 const ID = /^sha256:[a-f0-9]{64}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const DIGEST = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
@@ -112,47 +112,78 @@ function docker(args,capture=false) {
   // Scanner stdout/stderr is captured rather than sent to hosted logs.
   return execFileSync('docker',args,{encoding:'utf8',maxBuffer:64*1024*1024,stdio:capture?['ignore','pipe','pipe']:'inherit'});
 }
-function collect(env=process.env,run=docker) {
-  const commit=verifySource(env.REQUESTED_SHA); context(env,commit);
+// Fixed allowlists: never serialize exceptions, scanner output, image config,
+// command arguments, input-derived paths, or untrusted report strings to logs.
+const STAGES = new Set(['SOURCE','CONTEXT','WORKSPACE','COMPOSE_CONFIG','BUILD','PULL','IMAGE_INSPECT','IMAGE_METADATA','SCANNER_DB_DOWNLOAD','SCANNER_DB_METADATA','SCANNER_INSPECT','SCANNER_VERSION','SCANNER_METADATA','VULN_SCAN','VULN_REPORT','SECRET_SCAN','SECRET_REPORT','SBOM_SCAN','SBOM_REPORT','WRITE_EVIDENCE','FINALIZE','VERIFY','CLEANUP']);
+const IMAGE_ERRORS = new Set(['INSPECT_COUNT','INSPECT_OBJECT','IMAGE_ID','IMAGE_SIZE','IMAGE_CONFIG','IMAGE_USER','REPO_DIGESTS','UPSTREAM_PIN','UPSTREAM_DIGEST_MISMATCH']);
+function safeStage(stage, component, fn, emit=console.log) {
+  check(STAGES.has(stage) && (component==='all'||NAMES.includes(component)),'Invalid diagnostic scope');
+  const label=`FPC040R1 stage=${stage} component=${component}`;
+  emit(`${label} status=START`);
+  try {const value=fn();emit(`${label} status=PASS`);return value;}
+  catch(e) {
+    const code=e instanceof ImageMetadataError && IMAGE_ERRORS.has(e.code) ? e.code :
+      e instanceof SyntaxError ? 'JSON_INVALID' : Number.isInteger(e?.status) ? 'COMMAND_FAILED' : 'STEP_FAILED';
+    emit(`${label} status=FAIL code=${code}`);
+    throw e; // CLI catches without exposing exception details.
+  }
+}
+function collect(env=process.env,run=docker,emit=console.log) {
+  const step=(stage,component,fn)=>safeStage(stage,component,fn,emit);
+  const commit=step('SOURCE','all',()=>verifySource(env.REQUESTED_SHA));
+  step('CONTEXT','all',()=>context(env,commit));
   const dir=env.RELEASE_ARTIFACT_DIR;
-  check(dir&&path.isAbsolute(dir)&&env.RUNNER_TEMP&&path.resolve(dir)===path.resolve(env.RUNNER_TEMP,'deepsea-release'),'Unexpected artifact directory');
+  step('WORKSPACE','all',()=>check(dir&&path.isAbsolute(dir)&&env.RUNNER_TEMP&&path.resolve(dir)===path.resolve(env.RUNNER_TEMP,'deepsea-release'),'Unexpected artifact directory'));
   const cache=path.join(env.RUNNER_TEMP,'deepsea-trivy-cache'), raw=path.join(env.RUNNER_TEMP,'deepsea-private-scans');
-  fs.mkdirSync(dir); fs.mkdirSync(cache); fs.mkdirSync(raw,{mode:0o700});
+  step('WORKSPACE','all',()=>{fs.mkdirSync(dir);fs.mkdirSync(cache);fs.mkdirSync(raw,{mode:0o700});});
   try {
     const compose=composeArgs();
-    const entries=plan(JSON.parse(run([...compose,'config','--format','json'],true)));
-    run([...compose,'build',...entries.filter(x=>x.origin==='build').map(x=>x.service)]);
-    run([...compose,'pull',...entries.filter(x=>x.origin==='pull').map(x=>x.service)]);
-    const images=entries.map(e=>inspectImage(e,JSON.parse(run(['image','inspect',e.localReference],true))));
+    const entries=step('COMPOSE_CONFIG','all',()=>plan(JSON.parse(run([...compose,'config','--format','json'],true))));
+    step('BUILD','all',()=>run([...compose,'build',...entries.filter(x=>x.origin==='build').map(x=>x.service)]));
+    step('PULL','all',()=>run([...compose,'pull',...entries.filter(x=>x.origin==='pull').map(x=>x.service)]));
+    const images=entries.map(e=>{
+      const data=step('IMAGE_INSPECT',e.component,()=>JSON.parse(run(['image','inspect',e.localReference],true)));
+      return step('IMAGE_METADATA',e.component,()=>inspectImage(e,data));
+    });
     const mount=['run','--rm','-v','/var/run/docker.sock:/var/run/docker.sock','--mount',`type=bind,source=${raw},target=/private`,'--mount',`type=bind,source=${cache},target=/cache`,SCANNER,'--cache-dir','/cache'];
-    run([...mount,'image','--download-db-only'],true);
-    const db=JSON.parse(fs.readFileSync(path.join(cache,'db','metadata.json'),'utf8'));
-    const scanner=JSON.parse(run(['image','inspect',SCANNER],true))[0];
-    check(ID.test(scanner?.Id||''),'Missing scanner identity');
+    step('SCANNER_DB_DOWNLOAD','all',()=>run([...mount,'image','--download-db-only'],true));
+    const db=step('SCANNER_DB_METADATA','all',()=>{
+      const d=JSON.parse(fs.readFileSync(path.join(cache,'db','metadata.json'),'utf8'));
+      check(object(d)&&int(d.Version)&&d.Version>0&&Number.isFinite(Date.parse(d.UpdatedAt)),'Invalid scanner database metadata');return d;
+    });
+    const scanner=step('SCANNER_INSPECT','all',()=>{
+      const r=JSON.parse(run(['image','inspect',SCANNER],true));
+      check(array(r)&&r.length===1&&ID.test(r[0]?.Id||''),'Missing scanner identity');return r[0];
+    });
     const fixed=mount.map(x=>x===SCANNER?scanner.Id:x);
-    const version=run([...fixed,'--version'],true);
-    check(new RegExp(`(?:^|\\n)Version: ${VERSION.replaceAll('.','\\.')}(?:\\s|$)`).test(version),'Unexpected Trivy version');
+    step('SCANNER_VERSION','all',()=>{
+      const version=run([...fixed,'--version'],true);
+      check(new RegExp(`(?:^|\\n)Version: ${VERSION.replaceAll('.','\\.')}(?:\\s|$)`).test(version),'Unexpected Trivy version');
+    });
     const database={Version:db.Version,UpdatedAt:db.UpdatedAt};
     for(const k of ['NextUpdate','DownloadedAt']) if(typeof db[k]==='string') database[k]=db[k];
-    write(dir,'scanner.json',scannerInfo({reference:SCANNER,localImageId:scanner.Id,version:VERSION,database}));
+    step('SCANNER_METADATA','all',()=>write(dir,'scanner.json',scannerInfo({reference:SCANNER,localImageId:scanner.Id,version:VERSION,database})));
     for(const image of images) {
       const c=image.component, id=image.localImageId;
       const args=[...fixed,'image','--image-src','docker','--skip-db-update','--timeout','15m','--ignorefile','/dev/null'];
-      const scan=(name,opts)=>{run([...args,...opts,'--output',`/private/${name}`,id],true);return json(raw,name);};
-      const v=safeVulnerabilities(scan(`v-${c}.json`,['--scanners','vuln','--severity','HIGH,CRITICAL','--list-all-pkgs','--exit-code','0','--format','json']),id);
-      const s=safeSecrets(scan(`s-${c}.json`,['--scanners','secret','--image-config-scanners','secret','--exit-code','0','--format','json']),id);
-      const b=scan(`b-${c}.json`,['--format','cyclonedx']); verifySBOM(b,id);
-      write(dir,`image-${c}.json`,image);write(dir,`trivy-${c}.json`,v);write(dir,`secrets-${c}.json`,s);write(dir,`sbom-${c}.cdx.json`,b);
+      const scan=(stage,name,opts)=>step(stage,c,()=>run([...args,...opts,'--output',`/private/${name}`,id],true));
+      scan('VULN_SCAN',`v-${c}.json`,['--scanners','vuln','--severity','HIGH,CRITICAL','--list-all-pkgs','--exit-code','0','--format','json']);
+      const v=step('VULN_REPORT',c,()=>safeVulnerabilities(json(raw,`v-${c}.json`),id));
+      scan('SECRET_SCAN',`s-${c}.json`,['--scanners','secret','--image-config-scanners','secret','--exit-code','0','--format','json']);
+      const s=step('SECRET_REPORT',c,()=>safeSecrets(json(raw,`s-${c}.json`),id));
+      scan('SBOM_SCAN',`b-${c}.json`,['--format','cyclonedx']);
+      const b=step('SBOM_REPORT',c,()=>{const report=json(raw,`b-${c}.json`);verifySBOM(report,id);return report;});
+      step('WRITE_EVIDENCE',c,()=>{write(dir,`image-${c}.json`,image);write(dir,`trivy-${c}.json`,v);write(dir,`secrets-${c}.json`,s);write(dir,`sbom-${c}.cdx.json`,b);});
     }
-    return finalize(dir,env,commit);
-  } finally {fs.rmSync(raw,{recursive:true,force:true});}
+    return step('FINALIZE','all',()=>finalize(dir,env,commit));
+  } finally {step('CLEANUP','all',()=>fs.rmSync(raw,{recursive:true,force:true}));}
 }
-module.exports={context,validateImage,safeVulnerabilities,safeSecrets,verifySBOM,assess,finalize,verify,collect,FILES};
+module.exports={safeStage,context,validateImage,safeVulnerabilities,safeSecrets,verifySBOM,assess,finalize,verify,collect,FILES};
 if(require.main===module) {
   try {
     const mode=process.argv[2];
     check(['collect','verify'].includes(mode),'Invalid release command');
-    const m=mode==='collect'?collect():verify(process.env.RELEASE_ARTIFACT_DIR,process.env,verifySource(process.env.REQUESTED_SHA));
+    const m=mode==='collect'?collect():safeStage('VERIFY','all',()=>verify(process.env.RELEASE_ARTIFACT_DIR,process.env,verifySource(process.env.REQUESTED_SHA)));
     console.log(`PASS: ${m.evidenceCollection}; ${m.policyStatus}; HIGH=${m.totals.high}; CRITICAL=${m.totals.critical}; SECRETS=${m.totals.secretFindings}; DEPLOYMENT_DISABLED`);
   } catch {
     // Never print raw scanner errors, output, or untrusted report content.
