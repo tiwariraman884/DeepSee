@@ -19,7 +19,12 @@ const TEST_SECRET = process.env.AUTH_SECRET || "dev-secret-key-at-least-32-bytes
 function signUser(role: "admin" | "operator" | "viewer", id = `u-${role}-s07`) {
   const hdr = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  const pay = Buffer.from(JSON.stringify({ id, role, email: `${role}@deepsea.test`, iat: now, exp: now + 900 })).toString("base64url");
+  // `jti` is required (an unrevocable token is rejected) and `ver` must match the
+  // user's persisted session_version — same claims routes/auth.ts mints.
+  const pay = Buffer.from(
+    JSON.stringify({ id, role, email: `${role}@deepsea.test`, iat: now, exp: now + 900,
+      jti: crypto.randomBytes(16).toString("base64url"), ver: 0 })
+  ).toString("base64url");
   const sig = crypto.createHmac("sha256", TEST_SECRET).update(`${hdr}.${pay}`).digest("base64url");
   return `${hdr}.${pay}.${sig}`;
 }
@@ -29,6 +34,17 @@ describe("S07 Production Mission Orchestration", () => {
   const sensorId = "sensor-s07-test";
 
   beforeAll(async () => {
+    // Sessions must belong to REAL users: a token for a deleted/nonexistent user
+    // is rejected outright (VFD-07 preliminary check), so without these rows the
+    // RBAC assertions below would see 401 instead of the intended 403/200.
+    for (const role of ["admin", "operator", "viewer"] as const) {
+      await dbExecute(
+        `INSERT INTO users (id, name, email, password, role, created_at, session_version)
+         VALUES ($1, $2, $3, '', $4, now(), 0)
+         ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, session_version = 0`,
+        [`u-${role}-s07`, `S07 ${role}`, `${role}@deepsea.test`, role]
+      );
+    }
     await dbExecute(
       `INSERT INTO sensors (id, name, type, lat, lng, status, updated_at)
        VALUES ($1, 'S07 Test Sensor', 'pollution', 12.5, -75.2, 'online', $2)

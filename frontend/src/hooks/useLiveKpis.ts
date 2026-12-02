@@ -60,7 +60,9 @@ export function useLiveKpis(): { kpis: LiveKpis; lastSync: Date | null; connecte
   // Listen for SSE anomaly alerts to refresh KPIs immediately
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const sse = new EventSource("/api/sensors/stream");
+    // The stream is authenticated (VFD-05): revoke-checked session cookie
+    // required. Always send credentials or the connection is rejected.
+    const sse = new EventSource("/api/sensors/stream", { withCredentials: true });
 
     sse.addEventListener("anomaly_alert", () => {
       fetchKpis();

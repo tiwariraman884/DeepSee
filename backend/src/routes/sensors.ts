@@ -21,7 +21,7 @@ import { enqueueOutboxEvent } from "../db/outbox";
 import { eventBus, TOPICS, SensorReadingEvent } from "../lib/eventBus";
 import { mlWorker } from "../lib/mlWorker";
 import { sseManager } from "../lib/sseManager";
-import { requireAuth } from "../lib/authMiddleware";
+import { requireAuth, requireSseAuth } from "../lib/authMiddleware";
 import { deviceAuth, DeviceIdentity } from "../lib/deviceAuth";
 import { rateLimit } from "../lib/rateLimit";
 import { validate } from "../lib/validate";
@@ -100,8 +100,22 @@ router.get("/", requireAuth, async (req, res) => {
 });
 
 // ─── GET /api/sensors/stream — SSE real-time stream ──────────────────────────
-router.get("/stream", (req, res) => {
-  const clientId = sseManager.addClient(res);
+// This endpoint used to be COMPLETELY UNAUTHENTICATED: any client could open
+// the live feed, and a revoked session cookie could keep streaming after
+// logout. requireSseAuth applies the same persistent revocation and session
+// version checks as requireAuth and fails closed when the store is unreadable.
+// Checked BEFORE the capacity slot is taken so rejected clients cannot consume
+// connection slots.
+router.get("/stream", requireSseAuth, (req, res) => {
+  // Register the stream against the authenticated session so a later revocation
+  // or password change can terminate THIS connection (an open SSE socket is
+  // otherwise never re-checked).
+  const user = (req as any).user;
+  const clientId = sseManager.addClient(res, {
+    jti: user?.jti,
+    userId: user?.id,
+    ver: user?.ver ?? null,
+  });
   if (!clientId) {
     return res.status(503).json({
       error: "Live stream at capacity",
@@ -118,7 +132,7 @@ router.get("/stream", (req, res) => {
 const MAX_LEGACY_SSE = 50; // kept lower than /stream since this polls every 5s
 let _legacySseCount = 0;
 
-router.get("/live", requireAuth, (req, res) => {
+router.get("/live", requireSseAuth, (req, res) => {
   if (_legacySseCount >= MAX_LEGACY_SSE) {
     return res.status(503).json({
       error: "Live stream at capacity",

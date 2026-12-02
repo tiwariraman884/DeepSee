@@ -304,7 +304,30 @@ export class DroneDispatcher {
         ]
       );
     } catch (inspErr: any) {
-      console.warn("[Pipeline] Could not create inspection record:", inspErr.message);
+      // Inspection INSERT failed — this reservation is now stranded.
+      // The drone was atomically moved to 'active' but no inspection record
+      // exists to drive it back to 'idle'. Compensate by:
+      //   1. releasing the drone reservation (back to idle),
+      //   2. clearing activeInspection — this guard belongs to this inspection only.
+      // We check the drone's current_mission_id before releasing so we do not
+      // accidentally free a reservation belonging to a different mission that
+      // acquired the same drone between our reserve and this rollback.
+      console.error("[Pipeline] Inspection INSERT failed — rolling back drone reservation:", inspErr.message);
+      try {
+        await dbExecute(
+          `UPDATE drones
+              SET status = 'idle', current_mission_id = NULL, last_update = $1
+            WHERE id = $2 AND current_mission_id = $3`,
+          [new Date().toISOString(), drone.id, inspectionId]
+        );
+      } catch (rollbackErr: any) {
+        console.error("[Pipeline] Rollback also failed — drone may be stranded:", rollbackErr.message);
+      }
+      // Only clear our own guard.
+      if (this.activeInspection?.id === inspectionId) {
+        this.activeInspection = null;
+      }
+      return;
     }
 
     // Broadcast dispatch

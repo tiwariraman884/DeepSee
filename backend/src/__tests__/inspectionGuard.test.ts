@@ -48,7 +48,8 @@ function completionFor(inspectionId: string): InspectionCompletedEvent {
  * of flaking. Production code is untouched.
  */
 async function resetFleetIdle(): Promise<void> {
-  await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+  // GREATEST() is PostgreSQL-only; SQLite uses MAX() or a CASE expression.
+  await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
 }
 
 beforeAll(() => {

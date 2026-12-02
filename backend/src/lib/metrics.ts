@@ -1,3 +1,4 @@
+import { isPostgresEnabled as isPgMetricsEnabled } from "../db/adapter";
 /**
  * S09-02, S09-03, S09-04 — Prometheus-Compatible Metrics & Infrastructure Collectors
  *
@@ -64,19 +65,26 @@ export function recordHttpRequest(method: string, routeTemplate: string, statusC
 }
 
 export async function collectInfrastructureSnapshot() {
-  const pool = getPgPool();
   const tPg = Date.now();
+  let pool: ReturnType<typeof getPgPool> | null = null;
   let pgOk = false;
   let pgLatencyMs: number | null = null;
   let migrationsApplied = 0;
-  try {
-    await dbQueryOne("SELECT 1 AS ok");
-    pgOk = true;
-    pgLatencyMs = Date.now() - tPg;
-    const mig = await dbQueryOne<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM schema_migrations");
-    migrationsApplied = Number(mig?.cnt ?? 0);
-  } catch {
-    pgOk = false;
+  if (isPgMetricsEnabled()) {
+    try {
+      // Acquire the pool INSIDE the guard: getPgPool() throws when PostgreSQL is
+      // not configured (SQLite-only deployments). Outside the try, a /metrics
+      // scrape crashed the whole handler instead of reporting the DB as
+      // unavailable.
+      pool = getPgPool();
+      await dbQueryOne("SELECT 1 AS ok");
+      pgOk = true;
+      pgLatencyMs = Date.now() - tPg;
+      const mig = await dbQueryOne<{ cnt: string }>("SELECT COUNT(*)::text AS cnt FROM schema_migrations");
+      migrationsApplied = Number(mig?.cnt ?? 0);
+    } catch {
+      pgOk = false;
+    }
   }
 
   let pgDbBytes: number | null = null;
@@ -85,54 +93,56 @@ export async function collectInfrastructureSnapshot() {
   let missionCounts = { active: 0, complete: 0, cancelled: 0, failed: 0 };
   let reservedDrones = 0;
 
-  try {
-    const dbSize = await dbQueryOne<{ bytes: string }>("SELECT pg_database_size(current_database())::text AS bytes");
-    pgDbBytes = dbSize ? Number(dbSize.bytes) : null;
+  if (isPgMetricsEnabled() && pgOk) {
+    try {
+      const dbSize = await dbQueryOne<{ bytes: string }>("SELECT pg_database_size(current_database())::text AS bytes");
+      pgDbBytes = dbSize ? Number(dbSize.bytes) : null;
 
-    const ob = await dbQueryOne<any>(
-      `SELECT
-         COUNT(*) FILTER (WHERE status = 'pending') AS pending,
-         COUNT(*) FILTER (WHERE status = 'processing') AS processing,
-         COUNT(*) FILTER (WHERE status = 'done') AS done,
-         COUNT(*) FILTER (WHERE status IN ('dead', 'failed')) AS dead,
-         COALESCE(SUM(attempts), 0) AS retries,
-         EXTRACT(EPOCH FROM (now() - MIN(created_at) FILTER (WHERE status = 'pending'))) AS oldest_sec
-       FROM outbox_events`
-    );
-    if (ob) {
-      outboxStats = {
-        pending: Number(ob.pending ?? 0),
-        processing: Number(ob.processing ?? 0),
-        done: Number(ob.done ?? 0),
-        dead: Number(ob.dead ?? 0),
-        retries: Number(ob.retries ?? 0),
-      };
-      oldestPendingSec = ob.oldest_sec !== null && Number.isFinite(Number(ob.oldest_sec))
-        ? Math.max(0, Math.round(Number(ob.oldest_sec) * 10) / 10)
-        : null;
+      const ob = await dbQueryOne<any>(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'pending') AS pending,
+           COUNT(*) FILTER (WHERE status = 'processing') AS processing,
+           COUNT(*) FILTER (WHERE status = 'done') AS done,
+           COUNT(*) FILTER (WHERE status IN ('dead', 'failed')) AS dead,
+           COALESCE(SUM(attempts), 0) AS retries,
+           EXTRACT(EPOCH FROM (now() - MIN(created_at) FILTER (WHERE status = 'pending'))) AS oldest_sec
+         FROM outbox_events`
+      );
+      if (ob) {
+        outboxStats = {
+          pending: Number(ob.pending ?? 0),
+          processing: Number(ob.processing ?? 0),
+          done: Number(ob.done ?? 0),
+          dead: Number(ob.dead ?? 0),
+          retries: Number(ob.retries ?? 0),
+        };
+        oldestPendingSec = ob.oldest_sec !== null && Number.isFinite(Number(ob.oldest_sec))
+          ? Math.max(0, Math.round(Number(ob.oldest_sec) * 10) / 10)
+          : null;
+      }
+
+      const ms = await dbQueryOne<any>(
+        `SELECT
+           COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) IN ('planned','authorized','en_route','arrived','inspecting','report_ready')) AS active,
+           COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) = 'complete') AS complete,
+           COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) = 'cancelled') AS cancelled,
+           COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) = 'failed') AS failed
+         FROM drone_inspections`
+      );
+      if (ms) {
+        missionCounts = {
+          active: Number(ms.active ?? 0),
+          complete: Number(ms.complete ?? 0),
+          cancelled: Number(ms.cancelled ?? 0),
+          failed: Number(ms.failed ?? 0),
+        };
+      }
+
+      const dr = await dbQueryOne<{ cnt: string }>("SELECT COUNT(*) AS cnt FROM drones WHERE status = 'active'");
+      reservedDrones = Number(dr?.cnt ?? 0);
+    } catch {
+      /* keep safe defaults when DB unavailable */
     }
-
-    const ms = await dbQueryOne<any>(
-      `SELECT
-         COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) IN ('planned','authorized','en_route','arrived','inspecting','report_ready')) AS active,
-         COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) = 'complete') AS complete,
-         COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) = 'cancelled') AS cancelled,
-         COUNT(*) FILTER (WHERE COALESCE(lifecycle_state, phase) = 'failed') AS failed
-       FROM drone_inspections`
-    );
-    if (ms) {
-      missionCounts = {
-        active: Number(ms.active ?? 0),
-        complete: Number(ms.complete ?? 0),
-        cancelled: Number(ms.cancelled ?? 0),
-        failed: Number(ms.failed ?? 0),
-      };
-    }
-
-    const dr = await dbQueryOne<{ cnt: string }>("SELECT COUNT(*) AS cnt FROM drones WHERE status = 'active'");
-    reservedDrones = Number(dr?.cnt ?? 0);
-  } catch {
-    /* keep safe defaults when DB unavailable */
   }
 
   const storage = checkStorageHealth(process.env.DEEPSEA_DATA_DIR || ".");
@@ -160,9 +170,9 @@ export async function collectInfrastructureSnapshot() {
       migrationsApplied,
       databaseSizeBytes: pgDbBytes,
       pool: {
-        totalCount: pool.totalCount,
-        idleCount: pool.idleCount,
-        waitingCount: pool.waitingCount,
+        totalCount: pool?.totalCount ?? 0,
+        idleCount: pool?.idleCount ?? 0,
+        waitingCount: pool?.waitingCount ?? 0,
       },
     },
     storage: {

@@ -83,9 +83,12 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Next.js 15.5+ supports the stable Node.js Middleware runtime.
-  // Vercel Services rejects Edge Function outputs, so this must be Node.js.
-  runtime: "nodejs",
+  // VFD-09: a `runtime` key is NOT allowed here. Next.js treats this file as a
+  // Proxy (formerly Middleware) and Proxy always runs on the Node.js runtime,
+  // so declaring `runtime: "nodejs"` fails the production build with
+  // "Route segment config is not allowed in Proxy file". The matcher below is
+  // the only supported segment config.
+  //
   // Static assets under /public must bypass auth. Video files are listed
   // explicitly: without them /videos/*.webm was treated as a protected page
   // and 307-redirected to /login, so the landing-page hero video never loaded.

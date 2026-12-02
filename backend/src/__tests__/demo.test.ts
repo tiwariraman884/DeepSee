@@ -99,7 +99,7 @@ describe("POST /api/demo/emergency-scenario", () => {
   }
 
   it("starts a scenario successfully (202) with a real target station", async () => {
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
     expect(getDroneDispatcher()?.isInspectionActive()).toBe(false);
 
     const before = await previousSensorId();
@@ -121,7 +121,7 @@ describe("POST /api/demo/emergency-scenario", () => {
   }, 15000);
 
   it("returns busy (409) when an inspection is already active", async () => {
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
     resetSensorPipelineForTests();
     expect(getDroneDispatcher()?.isInspectionActive()).toBe(false);
 
@@ -151,11 +151,11 @@ describe("POST /api/demo/emergency-scenario", () => {
     expect(res.body.status).toBe("unavailable");
     expect(res.body.reason).toBe("no_eligible_drone");
 
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
   }, 15000);
 
   it("accepts a second scenario immediately after the first inspection completes (no 120s wait)", async () => {
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
 
     const first = await request(app).post("/api/demo/emergency-scenario").send({});
     expect(first.status).toBe(202);
@@ -188,7 +188,7 @@ describe("POST /api/demo/emergency-scenario", () => {
   }, 20000);
 
   it("exposes the active mission with the decided searoute for late joiners", async () => {
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
     const knownIds = new Set(
       (await dbQuery<any>("SELECT id FROM drone_inspections")).map((r) => r.id)
     );
@@ -223,7 +223,7 @@ describe("POST /api/demo/emergency-scenario", () => {
   }, 20000);
 
   it("resolves the scenario status deterministically (no ID-prefix matching)", async () => {
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
 
     const started = await request(app).post("/api/demo/emergency-scenario").send({});
     expect(started.status).toBe(202);
@@ -266,7 +266,7 @@ describe("POST /api/demo/emergency-scenario", () => {
 
 describe("end-to-end: scenario → anomaly → alert → dispatch → inspection", () => {
   it("creates a full inspection record through the real pipeline", async () => {
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
 
     const before = Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections"))?.c ?? 0);
 

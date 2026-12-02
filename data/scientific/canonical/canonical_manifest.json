@@ -1,0 +1,388 @@
+{
+  "featureOrder": [
+    "temperature",
+    "ph",
+    "salinity",
+    "oxygen",
+    "turbidity"
+  ],
+  "independence": {
+    "developmentPartitions": {
+      "detail": "dev_train/dev_val/dev_test share no station and use disjoint, non-overlapping time windows.",
+      "stationIndependent": true,
+      "temporallyIndependent": true
+    },
+    "evaluationHoldout": {
+      "detail": "grblrwq shares no row or station with any development partition, but spans the SAME October window, so it is contemporaneous with training data from other stations. No leakage; not a temporally independent holdout.",
+      "stationIndependent": true,
+      "temporallyIndependent": false
+    },
+    "synthetic": {
+      "derivedFromDevelopmentTrainingStations": true,
+      "detail": "Synthetic anomalies are perturbed from dev_train rows by design so they fall inside the model's operating regime. They are a separate labelled file and are never merged into observed partitions, so this is not leakage.",
+      "intentional": true
+    }
+  },
+  "labels": {
+    "observed": "UNLABELLED \u2014 no ground-truth pollution labels exist for these rows.",
+    "synthetic": "SYNTHETIC_LABELLED \u2014 injected perturbations, not observed pollution."
+  },
+  "leakage": {
+    "duplicateRowsWithinPartition": {
+      "dev_test": 0,
+      "dev_train": 0,
+      "dev_val": 0,
+      "eval_holdout": 0
+    },
+    "noLeakage": true,
+    "rowOverlap": {
+      "dev_train__dev_test": 0,
+      "dev_train__dev_val": 0,
+      "dev_val__dev_test": 0,
+      "holdout__dev_test": 0,
+      "holdout__dev_train": 0,
+      "holdout__dev_val": 0
+    },
+    "stationOverlap": {
+      "dev_test__dev_train": [],
+      "dev_test__dev_val": [],
+      "dev_test__eval_holdout": [],
+      "dev_train__dev_val": [],
+      "dev_train__eval_holdout": [],
+      "dev_val__eval_holdout": []
+    },
+    "syntheticRowsFromHoldout": 0,
+    "temporalWindowsDisjoint": {
+      "dev_train__dev_test": true,
+      "dev_train__dev_val": true,
+      "dev_val__dev_test": true
+    }
+  },
+  "partitionRule": "Station-level separation AND non-overlapping half-open time windows across development partitions.",
+  "partitions": {
+    "dev_test": {
+      "dateEnd": "2025-10-30 23:45",
+      "dateStart": "2025-10-21 00:00",
+      "file": "data/scientific/canonical/canonical_dev_test.csv",
+      "labelStatus": "UNLABELLED_OBSERVED",
+      "rows": 960,
+      "sha256": "b3136e4691161119a8589e717e48db2e90582c46f587514d83bcccc4732fdb06",
+      "stations": [
+        "sapdcwq"
+      ],
+      "window": {
+        "end": "2025-10-31 23:59",
+        "start": "2025-10-21 00:00"
+      }
+    },
+    "dev_train": {
+      "dateEnd": "2025-10-14 23:45",
+      "dateStart": "2025-10-01 00:00",
+      "file": "data/scientific/canonical/canonical_dev_train.csv",
+      "labelStatus": "UNLABELLED_OBSERVED",
+      "rows": 4029,
+      "sha256": "27b983ad5de393a39f5154b01e37ab560d7e673583cbe43d838c6c649f53510c",
+      "stations": [
+        "apaebwq",
+        "hudtswq",
+        "pdbbywq"
+      ],
+      "window": {
+        "end": "2025-10-14 23:59",
+        "start": "2025-10-01 00:00"
+      }
+    },
+    "dev_val": {
+      "dateEnd": "2025-10-20 23:45",
+      "dateStart": "2025-10-15 00:00",
+      "file": "data/scientific/canonical/canonical_dev_val.csv",
+      "labelStatus": "UNLABELLED_OBSERVED",
+      "rows": 960,
+      "sha256": "91f1f13b3a5e0c37b31f7ee5dc0613a2e3cc03edfde8c23c1502a3123acbd3b9",
+      "stations": [
+        "cbvtcwq",
+        "elksmwq"
+      ],
+      "window": {
+        "end": "2025-10-20 23:59",
+        "start": "2025-10-15 00:00"
+      }
+    },
+    "eval_holdout": {
+      "dateEnd": "2025-10-30 23:45",
+      "dateStart": "2025-10-01 00:00",
+      "file": "data/scientific/canonical/canonical_eval_holdout.csv",
+      "labelStatus": "UNLABELLED_OBSERVED",
+      "rows": 2874,
+      "sha256": "d04c456d7c8d9311ba9a89fe489b4cab96ad6ad70cdf7be275ce7e61af6fc29e",
+      "stations": [
+        "grblrwq"
+      ],
+      "window": {
+        "end": "2025-10-31 23:59",
+        "start": "2025-10-01 00:00"
+      }
+    }
+  },
+  "purpose": "Canonical, reproducible scientific evaluation manifest (VFD-03/VFD-04).",
+  "qcRules": "NOAA NERRS F_* flags in {0,1,4,5}; physical plausibility bounds; no imputation.",
+  "reproducibility": {
+    "deterministic": true,
+    "note": "Re-running the builder produces byte-identical CSVs; the manifest contains no generation timestamp so its content is stable too.",
+    "verifiedBy": "scripts/verify_canonical_reproducibility.py"
+  },
+  "schemaVersion": "2.0.0",
+  "seeds": {
+    "partitioning": "deterministic (no RNG)",
+    "synthetic": 20261130
+  },
+  "source": {
+    "acquisition": {
+      "method": "Per-parameter CDMO graphData HTTP export (see dataAccessUrlTemplate), then merged on station+timestamp by the preparation script.",
+      "parametersRequested": [
+        "Temp",
+        "pH",
+        "Sal",
+        "DO_mgl",
+        "Turb",
+        "Depth"
+      ],
+      "retrievedAt": "2026-11-30T10:12:29Z",
+      "sourceVerifiedFrom": "data/scientific/noaa_nerrs/manifest.json (retrievedAt, sourceUrls per parameter)",
+      "timestampSemantics": "Station local standard time as exported by CDMO; GMT offset is recorded per station where CDMO supplied it. Not normalised to UTC."
+    },
+    "attribution": "NOAA National Estuarine Research Reserve System (NERRS) System-Wide Monitoring Program (CDMO, https://www.nerrsdata.org, doi:10.25921/vw8a-8031).",
+    "dataAccessUrlTemplate": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter={parameter}&stationCode={stationCode}&fromDate={fromDate}&toDate={toDate}",
+    "dataCenter": "NERRS Centralized Data Management Office (CDMO), Belle W. Baruch Institute, University of South Carolina",
+    "datasetId": "NERRS-SWMP-2025-10",
+    "dateRange": {
+      "from": "2025-10-01",
+      "note": "Observation period requested per station; per-partition actual spans are listed under partitions[].dateStart/dateEnd.",
+      "to": "2025-10-30"
+    },
+    "doi": "https://doi.org/10.25921/vw8a-8031",
+    "license": "NOAA / US Federal Public Domain Environmental Data (attribution required)",
+    "provider": "noaa_nerrs_swmp",
+    "providerFullName": "NOAA National Estuarine Research Reserve System (NERRS) \u2014 System-Wide Monitoring Program (SWMP)",
+    "sourcePage": "https://www.nerrsdata.org/",
+    "stationMetadataCompleteness": {
+      "fieldsNotAvailable": [
+        "stationName",
+        "lat",
+        "lng",
+        "gmtOffsetHours"
+      ],
+      "note": "Name, coordinates and GMT offset are known only for the stations described in data/scientific/noaa_nerrs/manifest.json. For the remaining stations the raw CDMO export carries no such columns, so those fields are NOT recorded here rather than invented. Station identity, file checksum, byte size and row count are verified for every station.",
+      "stationsUsed": 7
+    },
+    "stations": {
+      "apaebwq": {
+        "bytes": 176195,
+        "file": "data/scientific/noaa_nerrs/apaebwq_2025_10.csv",
+        "gmtOffsetHours": -5,
+        "lat": 29.7858,
+        "lng": -84.8752,
+        "metadataProvenance": "data/scientific/noaa_nerrs/manifest.json",
+        "rawRows": 2880,
+        "reserveName": "Apalachicola Bay NERR, FL",
+        "sha256": "89f3a363c7f4e2536ff6d51b69bd9d3e82602cb4661a3178b424dda189919406",
+        "sourceUrls": {
+          "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=apaebwq&fromDate=10/01/2025&toDate=10/30/2025"
+        },
+        "stationCode": "apaebwq",
+        "stationName": "East Bay Bottom",
+        "swmpStatus": "Primary"
+      },
+      "cbvtcwq": {
+        "bytes": 195576,
+        "file": "data/scientific/noaa_nerrs/cbvtcwq_2025_10.csv",
+        "gmtOffsetHours": "not_recorded",
+        "lat": "not_recorded",
+        "lng": "not_recorded",
+        "metadataProvenance": "VERIFIED: station code, checksum, byte size and row count only; name/coordinates/GMT offset were not captured at acquisition and are deliberately not recorded",
+        "rawRows": 2880,
+        "reserveName": "not_recorded",
+        "sha256": "67c92f58928e3e680161020030f516676fd550656731fdff786598f6d17658d7",
+        "sourceUrls": {},
+        "stationCode": "cbvtcwq",
+        "stationName": "not_recorded",
+        "swmpStatus": "not_recorded"
+      },
+      "elksmwq": {
+        "bytes": 178127,
+        "file": "data/scientific/noaa_nerrs/elksmwq_2025_10.csv",
+        "gmtOffsetHours": -8,
+        "lat": 36.8179,
+        "lng": -121.7394,
+        "metadataProvenance": "data/scientific/noaa_nerrs/manifest.json",
+        "rawRows": 2880,
+        "reserveName": "Elkhorn Slough NERR, CA",
+        "sha256": "6802d799149e8846f39969fa1f2adf5eb1e4b37dd69a614908798257cbb9a4fb",
+        "sourceUrls": {
+          "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025",
+          "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=elksmwq&fromDate=10/01/2025&toDate=10/30/2025"
+        },
+        "stationCode": "elksmwq",
+        "stationName": "South Marsh",
+        "swmpStatus": "Primary"
+      },
+      "grblrwq": {
+        "bytes": 192766,
+        "file": "data/scientific/noaa_nerrs/grblrwq_2025_10.csv",
+        "gmtOffsetHours": "not_recorded",
+        "lat": "not_recorded",
+        "lng": "not_recorded",
+        "metadataProvenance": "VERIFIED: station code, checksum, byte size and row count only; name/coordinates/GMT offset were not captured at acquisition and are deliberately not recorded",
+        "rawRows": 2880,
+        "reserveName": "not_recorded",
+        "sha256": "34ad8f81aef721c0df6ecc86acff8136e1c8875da199cb8ea7b5723029f16899",
+        "sourceUrls": {},
+        "stationCode": "grblrwq",
+        "stationName": "not_recorded",
+        "swmpStatus": "not_recorded"
+      },
+      "hudtswq": {
+        "bytes": 190224,
+        "file": "data/scientific/noaa_nerrs/hudtswq_2025_10.csv",
+        "gmtOffsetHours": "not_recorded",
+        "lat": "not_recorded",
+        "lng": "not_recorded",
+        "metadataProvenance": "VERIFIED: station code, checksum, byte size and row count only; name/coordinates/GMT offset were not captured at acquisition and are deliberately not recorded",
+        "rawRows": 2880,
+        "reserveName": "not_recorded",
+        "sha256": "11610d5ac272b80ec296460f76a63ba29b506d8f7fd92b9cdced2769e485087e",
+        "sourceUrls": {},
+        "stationCode": "hudtswq",
+        "stationName": "not_recorded",
+        "swmpStatus": "not_recorded"
+      },
+      "pdbbywq": {
+        "bytes": 203745,
+        "file": "data/scientific/noaa_nerrs/pdbbywq_2025_10.csv",
+        "gmtOffsetHours": -8,
+        "lat": 48.496139,
+        "lng": -122.502114,
+        "metadataProvenance": "data/scientific/noaa_nerrs/manifest.json",
+        "rawRows": 2880,
+        "reserveName": "Padilla Bay NERR, WA",
+        "sha256": "334e8da3e956af846c70c3370e06d7d75d0dcf0af7c3cf649edadd8d29d25b0f",
+        "sourceUrls": {
+          "DO_mgl": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=DO_mgl&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Depth": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Depth&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Sal": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Sal&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Temp": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Temp&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+          "Turb": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=Turb&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025",
+          "pH": "https://cdmo.baruch.sc.edu/dges/desScripts/getData.cfc?method=graphData&parameter=pH&stationCode=pdbbywq&fromDate=10/01/2025&toDate=10/30/2025"
+        },
+        "stationCode": "pdbbywq",
+        "stationName": "Bayview Channel",
+        "swmpStatus": "Primary"
+      },
+      "sapdcwq": {
+        "bytes": 196854,
+        "file": "data/scientific/noaa_nerrs/sapdcwq_2025_10.csv",
+        "gmtOffsetHours": "not_recorded",
+        "lat": "not_recorded",
+        "lng": "not_recorded",
+        "metadataProvenance": "VERIFIED: station code, checksum, byte size and row count only; name/coordinates/GMT offset were not captured at acquisition and are deliberately not recorded",
+        "rawRows": 2880,
+        "reserveName": "not_recorded",
+        "sha256": "1976436e307c3035bbdf24749949c9eb1cfa253418d5bbc936add10a1616885f",
+        "sourceUrls": {},
+        "stationCode": "sapdcwq",
+        "stationName": "not_recorded",
+        "swmpStatus": "not_recorded"
+      }
+    },
+    "usageTerms": {
+      "attributionRequired": true,
+      "commercialUsePermitted": true,
+      "notAssumed": "No additional or conflicting licence terms have been asserted here. Terms are reproduced verbatim from the acquisition record; nothing was inferred.",
+      "redistributionPermitted": true,
+      "sourceVerifiedFrom": "data/scientific/noaa_nerrs/manifest.json (provider, doi, sourcePage, license and attribution fields, recorded at acquisition)",
+      "statement": "NOAA/NERRS SWMP data are US Federal Government works in the public domain, provided with attribution to the reserve system, program and data center."
+    }
+  },
+  "supersedes": {
+    "conflictingArtifacts": [
+      {
+        "file": "data/scientific/t06_datasets/t06_manifest.json",
+        "problem": "Declares train=3835/val=2400/test=1248 but its split rule reuses stations and overlapping time windows across splits (apaebwq+pdbbywq appear in train AND val AND test), so train/val/test leakage was possible."
+      },
+      {
+        "file": "data/scientific/fpc016_rc1/fpc016_rc1_dataset_manifest.json",
+        "problem": "Declares a single shared dev_val window (10-15..10-20) for all stations, but the CSV actually used a 1-day window for elksmwq (10-15 only, 96 rows) and a 6-day window for cbvtcwq (10-15..10-20, 576 rows). The stated temporal boundary was never what was applied."
+      },
+      {
+        "file": "data/scientific/fpc016_rc2/fpc016_rc2_model_comparison.json",
+        "problem": "Reports dev_val=2877 and dev_test=1391 for partitions its own RC1 manifest lists as 672 and 960; identical partition names described different row sets across the two artifacts."
+      },
+      {
+        "file": "data/scientific/noaa_nerrs/manifest.json",
+        "problem": "Recorded only 3 of the 7 station files present on disk and carried no SHA-256 checksums, so the raw inputs could not be verified."
+      }
+    ],
+    "note": "This manifest replaces conflicting historical artifacts; see limitations."
+  },
+  "synthetic": {
+    "derivedFrom": "dev_train partitions only (never the holdout)",
+    "file": "data/scientific/canonical/canonical_synthetic_labelled.csv",
+    "labelStatus": "SYNTHETIC_LABELLED",
+    "rows": 300,
+    "seed": 20261130,
+    "sha256": "20d441a2df548524d906a303f238cc12de9acafce352ad82afa6f9fe6612e27b",
+    "stations": [
+      "apaebwq",
+      "hudtswq",
+      "pdbbywq"
+    ]
+  },
+  "transformations": [
+    {
+      "detail": "Temp->temperature, pH->ph, Sal->salinity, DO_mgl->oxygen, Turb->turbidity. Units unchanged (degC, std units, PSU, mg/L, FNU/NTU).",
+      "name": "Field mapping",
+      "step": 1
+    },
+    {
+      "detail": "Keep rows whose five F_* flags are in {0,1,4,5}, or blank where the value itself is missing. No flag is reinterpreted.",
+      "name": "QC filter",
+      "step": 2
+    },
+    {
+      "detail": "Require all five features non-null simultaneously. No imputation of any kind.",
+      "name": "Completeness filter",
+      "step": 3
+    },
+    {
+      "detail": "Drop rows outside physical bounds (temp -2.5..45C, pH 0..14, sal 0..45 PSU, DO 0..25 mg/L, turb 0..1000 NTU).",
+      "name": "Plausibility bounds",
+      "step": 4
+    },
+    {
+      "detail": "Assign each row to exactly one partition by station set and time window; sort by (station, timestamp) for determinism.",
+      "name": "Station and window assignment",
+      "step": 5
+    },
+    {
+      "detail": "300 rows sampled from dev_train (seed 20261130) and perturbed into hypoxia/acidification/spill families; written to a separate labelled file.",
+      "name": "Synthetic labelling",
+      "step": 6
+    }
+  ],
+  "units": {
+    "oxygen": "mg/L",
+    "ph": "standard_units",
+    "salinity": "PSU",
+    "temperature": "degC",
+    "turbidity": "FNU/NTU (SWMP sensor-equivalent)"
+  }
+}

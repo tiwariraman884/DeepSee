@@ -103,7 +103,7 @@ describe("POST /api/sensors/predict", () => {
 describe("end-to-end: ingest → ML → alert → dispatch → inspection record", () => {
   it("persists an en_route inspection linked to a critical alert", async () => {
     // ── Deterministic fleet state ────────────────────────────────────────────
-    await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+    await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
     const dispatcher = getDroneDispatcher();
     const inspectionCount = async () =>
       Number((await dbQueryOne<any>("SELECT COUNT(*) AS c FROM drone_inspections WHERE sensor_id = $1", ["sensor_001"]))?.c ?? 0);

@@ -1,4 +1,7 @@
 {
+  "$deprecated": true,
+  "$supersededBy": "data/scientific/canonical/canonical_manifest.json",
+  "$reason": "VFD-03/VFD-04: this manifest declared train=3835/val=2400/test=1248, but its split rule reuses stations (apaebwq, pdbbywq) and overlapping time windows across all three splits, so it is NOT leak-free. Its totals also disagree with the RC1/RC2 artifacts. Retained unmodified for audit only — do not use for evaluation.",
   "schemaVersion": "1.0.0",
   "featureOrder": [
     "temperature",

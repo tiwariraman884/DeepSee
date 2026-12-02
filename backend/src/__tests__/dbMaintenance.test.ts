@@ -239,6 +239,41 @@ describe("B3/B4/B5: auto_vacuum, /api/ready storage, backup & retention", () => 
         );
         CREATE TABLE inspection_evidence (id TEXT PRIMARY KEY, confidence REAL);
       `);
+
+      // REC-01 modern retention fixture.
+      const rec01Columns = new Set(
+        db.prepare('PRAGMA table_info(sensor_readings)').all()
+          .map((c: any) => c.name)
+      );
+
+      for (const column of [
+        'reading_id', 'dataset_id', 'dataset_version',
+        'replay_session_id', 'source_provider',
+        'acquisition_mode', 'source_origin'
+      ]) {
+        if (!rec01Columns.has(column)) {
+          db.exec(`ALTER TABLE sensor_readings ADD COLUMN ${column} TEXT DEFAULT ''`);
+        }
+      }
+
+      db.exec(`
+        UPDATE sensor_readings
+        SET reading_id = 'rec01-fixture-' || rowid
+        WHERE reading_id IS NULL OR reading_id = '';
+
+        CREATE TABLE IF NOT EXISTS ingestion_records (
+          reading_id TEXT PRIMARY KEY,
+          status TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS alerts (
+          source_reading_id TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS drone_inspections (
+          source_reading_id TEXT
+        );
+      `);
       const now = Date.now();
       const oldIso    = new Date(now - 100 * 86_400_000).toISOString();
       const recentIso = new Date(now - 5 * 86_400_000).toISOString();

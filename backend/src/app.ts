@@ -206,7 +206,7 @@ export function createApp() {
   //   GET /api/ready    — readiness. Can it actually do its job? 200 only when
   //                       the database answers a real query AND the anomaly
   //                       model is loaded (or, for the HTTP ML transport, the
-  //                       remote model reports available). 503 otherwise.
+  //                       remote model reports available), AND the sensor pipeline is active. 503 otherwise.
   //   GET /api/health   — kept for backwards compatibility, but it now reports
   //                       the same component checks (and does not claim
   //                       "status: ok" when the database is unreachable).
@@ -261,7 +261,7 @@ export function createApp() {
 
   app.get("/api/ready", async (_req, res) => {
     const checks = await componentChecks();
-    const ready = checks.database.ok && checks.ml.ok && checks.storage.ok;
+    const ready = checks.database.ok && checks.ml.ok && checks.sensorPipeline.active && checks.storage.ok;
     res.status(ready ? 200 : 503).json({
       status: ready ? "ready" : "not_ready",
       uptime: process.uptime(),

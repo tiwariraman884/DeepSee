@@ -3,7 +3,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import datasetsRoutes from "../routes/datasets";
 import { getOutboxRetentionConfig, pruneCompletedOutboxEvents } from "../db/outbox";
-import { dbExecute, dbQuery } from "../db/adapter";
+import { dbExecute, dbQuery, isPostgresEnabled } from "../db/adapter";
 import { renderPrometheusMetrics } from "../lib/metrics";
 import { recordNotApplicableOutcome } from "../lib/runtimeMetrics";
 import { sseManager, MAX_SSE_CLIENTS } from "../lib/sseManager";
@@ -13,8 +13,16 @@ app.use(express.json());
 app.use(cookieParser());
 app.use("/api/datasets", datasetsRoutes);
 
+// The outbox is a PostgreSQL-only subsystem by design: db/outbox.ts uses
+// `FOR UPDATE SKIP LOCKED` and `::jsonb`, and outbox_events is created only by
+// the PostgreSQL migration (001_initial.sql). SQLite has no such table or
+// functions, so the retention case is genuinely inapplicable there — gated, not
+// weakened. The assertions below are unchanged and run in full on PostgreSQL.
+const describeOutbox = isPostgresEnabled() ? describe : describe.skip;
+
 describe("T07 Queue Retention, SSE Reliability, Metrics & Geo Stations", () => {
-  it("exposes bounded outbox retention config and safely prunes only old done events", async () => {
+  describeOutbox("outbox retention (PostgreSQL only)", () => {
+    it("exposes bounded outbox retention config and safely prunes only old done events", async () => {
     const cfg = getOutboxRetentionConfig();
     expect(cfg.doneRetentionDays).toBeGreaterThanOrEqual(1);
     expect(cfg.deadRetentionPolicy).toBe("indefinite_until_admin_redrive");
@@ -39,6 +47,7 @@ describe("T07 Queue Retention, SSE Reliability, Metrics & Geo Stations", () => {
     expect(keys).not.toContain(`t07-old-done-${ts}`);
     expect(keys).toContain(`t07-pending-${ts}`);
     expect(keys).toContain(`t07-dead-${ts}`);
+    });
   });
 
   it("exports Prometheus not_applicable ML counter and SSE client stats", async () => {

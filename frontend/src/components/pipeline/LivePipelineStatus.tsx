@@ -71,7 +71,8 @@ export function LivePipelineStatus() {
   // subscribes to the same events the store does and keeps its own short tail.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const sse = new EventSource("/api/sensors/stream");
+    // Authenticated feed (VFD-05) — the session cookie must be sent.
+    const sse = new EventSource("/api/sensors/stream", { withCredentials: true });
 
     // The same reading reaches us more than once (the pipeline has two consumer
     // stages), each emission carrying its own latency sample and its own

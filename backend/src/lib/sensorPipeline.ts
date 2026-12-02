@@ -16,6 +16,7 @@ import { InspectionSimulator } from "./pipeline/inspectionSimulator";
 import { visionPipeline } from "./vision/pipeline";
 import { eventBus, TOPICS, SensorReadingEvent } from "./eventBus";
 import { dbQuery, isPostgresEnabled, parseJsonField } from "../db/adapter";
+import { pruneExpiredReadings } from "./retention";
 import {
   claimOutboxBatch,
   classifyOutboxError,
@@ -151,20 +152,23 @@ export function kickOutboxWorker(): void {
 // Prunes sensor_readings older than READINGS_RETENTION_DAYS (default 90).
 // Runs once 60 s after startup (so boot noise settles) and then every 24 h.
 // unref'd so it never prevents a clean Jest exit.
+//
+// VFD-07: age is necessary but NOT sufficient. The delete is reference-aware
+// (see lib/retention.ts) so readings still needed by pending/in-flight/
+// retryable/dead-redrivable outbox events, by alerts/inspections/incident
+// reports, or by scientific/replay provenance are retained. The previous
+// implementation deleted on age alone, which could strip the input a retrying
+// outbox event depended on and dead-letter it permanently.
 let retentionTimer: NodeJS.Timeout | null = null;
 
 async function pruneOldReadings(): Promise<void> {
-  const days = Math.max(1, Number(process.env.READINGS_RETENTION_DAYS ?? 90) || 90);
   try {
-    const result = await dbQuery<{ pruned: number }>(
-      isPostgresEnabled()
-        ? `WITH deleted AS (DELETE FROM sensor_readings WHERE recorded_at < NOW() - INTERVAL '1 day' * $1 RETURNING id) SELECT COUNT(*)::int AS pruned FROM deleted`
-        : `SELECT changes() AS pruned FROM (SELECT 1) WHERE (DELETE FROM sensor_readings WHERE recorded_at < datetime('now', '-' || $1 || ' days'))`,
-      [days]
-    ).catch(() => []);
-    const pruned = (result[0] as any)?.pruned ?? 0;
-    if (pruned > 0) {
-      console.log(`[Retention] Pruned ${pruned} sensor_readings older than ${days} days`);
+    const result = await pruneExpiredReadings();
+    if (result.deleted > 0) {
+      console.log(
+        `[Retention] Pruned ${result.deleted} expired, unreferenced sensor_readings in ${result.batchesRun} batch(es)` +
+          ` (retention ${result.retentionDays}d${result.hasMore ? ", more pending" : ""})`
+      );
     }
   } catch (err) {
     console.warn("[Retention] Prune failed:", err instanceof Error ? err.message : String(err));

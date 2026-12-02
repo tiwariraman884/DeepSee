@@ -346,26 +346,114 @@ try {
     process.exitCode = 1;
   }
 
-  // ── Provenance-aware retention prune ─────────────────────────────────────
+  // ── Provenance-aware retention prune (VFD-07) ─────────────────────────────
+  // Age alone is NOT sufficient to delete a reading. A reading is retained
+  // while any outbox event that has not finished with it is pending,
+  // in-flight, retryable or dead-but-redrivable, while an alert / inspection /
+  // incident report depends on it, and while it is scientific or replay data.
+  // The guard is evaluated inside the DELETE so no claim/delete race can remove
+  // an input a worker is about to use.
   if (hasPrune) {
     didSomething = true;
     const cutoff = new Date(Date.now() - pruneDays * 86_400_000).toISOString();
-    const testCount = db
-      .prepare("SELECT COUNT(*) c FROM sensor_readings WHERE source = 'hardware_test'")
-      .get().c;
-    const oldCount = db
-      .prepare("SELECT COUNT(*) c FROM sensor_readings WHERE recorded_at < ? AND (source IS NULL OR source != 'hardware_test')")
-      .get(cutoff).c;
+
+    // REC-01: schema inspection must fail closed.
+    const tableExists = (table) => Boolean(
+      db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+    );
+
+    const columnsPresent = (table, cols) => {
+      if (!tableExists(table)) {
+        throw new Error(`Retention refused: missing table ${table}`);
+      }
+      if (!/^[a-z_][a-z0-9_]*$/i.test(table)) {
+        throw new Error('Invalid schema identifier');
+      }
+      const actual = new Set(
+        db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name)
+      );
+      const missing = cols.filter(c => !actual.has(c));
+      if (missing.length) {
+        throw new Error(`Retention refused: ${table} missing ${missing.join(', ')}`);
+      }
+      return actual;
+    };
+
+    const rd = columnsPresent('sensor_readings', [
+      'reading_id', 'dataset_id', 'dataset_version',
+      'replay_session_id', 'source_provider',
+      'acquisition_mode', 'source_origin', 'source', 'recorded_at'
+    ]);
+
+    // The PostgreSQL outbox table is optional in SQLite.
+    const hasOutbox = tableExists('outbox_events');
+    if (hasOutbox) {
+      columnsPresent('outbox_events', ['reading_id', 'status']);
+    }
+
+    // Refuse unknown or partially migrated retention schemas.
+    columnsPresent('ingestion_records', ['reading_id', 'status']);
+    columnsPresent('alerts', ['source_reading_id']);
+    columnsPresent('drone_inspections', ['source_reading_id']);
+
+    const hasIngestion = true;
+    const hasAlerts = true;
+    const hasInsp = true;
+
+    const guard = [];
+    if (rd.has("reading_id") && hasOutbox) {
+      guard.push(`EXISTS (SELECT 1 FROM outbox_events o WHERE o.reading_id = r.reading_id AND COALESCE(o.status, '') <> 'done')`);
+    }
+    if (rd.has("reading_id") && hasIngestion) {
+      guard.push(`EXISTS (SELECT 1 FROM ingestion_records ig WHERE ig.reading_id = r.reading_id AND COALESCE(ig.status, '') <> 'persisted')`);
+    }
+    if (rd.has("reading_id") && hasAlerts) {
+      guard.push(`EXISTS (SELECT 1 FROM alerts a WHERE a.source_reading_id = r.reading_id)`);
+    }
+    if (rd.has("reading_id") && hasInsp) {
+      guard.push(`EXISTS (SELECT 1 FROM drone_inspections di WHERE di.source_reading_id = r.reading_id)`);
+    }
+    for (const c of ["dataset_id", "dataset_version", "replay_session_id", "source_provider"]) {
+      if (rd.has(c)) guard.push(`COALESCE(r.${c}, '') <> ''`);
+    }
+    if (rd.has("acquisition_mode")) guard.push(`r.acquisition_mode IN ('SCIENTIFIC_IMPORT','HISTORICAL_REPLAY')`);
+    if (rd.has("source_origin")) guard.push(`r.source_origin = 'OBSERVED'`);
+    if (rd.has("source")) guard.push(`r.source IN ('observed_api','historical','historical_dataset')`);
+    const guardSql = guard.length ? guard.map((g) => `(${g})`).join(" OR ") : "0 = 1";
+
+    // hardware_test rows are still pruned unconditionally, matching the existing
+    // behaviour — but they too must not be an unfinished outbox event's input.
+    const testWhere = rd.has("reading_id")
+      ? `source = 'hardware_test' AND NOT (${guardSql})`
+      : `source = 'hardware_test'`;
+    const oldWhere = rd.has("reading_id")
+      ? `recorded_at < ? AND (source IS NULL OR source != 'hardware_test') AND NOT (${guardSql})`
+      : `recorded_at < ? AND (source IS NULL OR source != 'hardware_test')`;
+
+    const testCount = db.prepare(`SELECT COUNT(*) c FROM sensor_readings r WHERE ${testWhere}`).get().c;
+    const oldCount = rd.has("reading_id")
+      ? db.prepare(`SELECT COUNT(*) c FROM sensor_readings r WHERE ${oldWhere}`).get(cutoff).c
+      : db.prepare(`SELECT COUNT(*) c FROM sensor_readings r WHERE ${oldWhere}`).get(cutoff).c;
+    const retainedCount = db.prepare("SELECT COUNT(*) c FROM sensor_readings").get().c - testCount - oldCount;
 
     console.log(
-      `\n▶ Retention${dryRun ? " (dry-run)" : ""}: ${fmt(testCount)} hardware_test row(s), ${fmt(oldCount)} row(s) older than ${pruneDays}d (< ${cutoff})`
+      `\n▶ Retention${dryRun ? " (dry-run)" : ""}: ${fmt(testCount)} hardware_test row(s), ` +
+        `${fmt(oldCount)} row(s) older than ${pruneDays}d (< ${cutoff}), ` +
+        `${fmt(Math.max(0, retainedCount))} retained (referenced or scientific)`
     );
     if (!dryRun) {
-      const delTest = db.prepare("DELETE FROM sensor_readings WHERE source = 'hardware_test'").run();
-      const delOld = db
-        .prepare("DELETE FROM sensor_readings WHERE recorded_at < ? AND (source IS NULL OR source != 'hardware_test')")
-        .run(cutoff);
-      console.log(`  deleted ${fmt(delTest.changes + delOld.changes)} row(s)`);
+      const batchSize = Math.max(1, Number(process.env.READINGS_RETENTION_BATCH_SIZE ?? 500) || 500);
+      let changed = 0;
+      // Bounded batches so a large backlog never holds one long transaction.
+      for (let i = 0; i < 40; i++) {
+        const r1 = db.prepare(`DELETE FROM sensor_readings WHERE rowid IN (SELECT rowid FROM sensor_readings r WHERE ${testWhere} LIMIT ${batchSize})`).run();
+        const r2 = rd.has("reading_id")
+          ? db.prepare(`DELETE FROM sensor_readings WHERE rowid IN (SELECT rowid FROM sensor_readings r WHERE ${oldWhere} ORDER BY recorded_at ASC LIMIT ${batchSize})`).run(cutoff)
+          : db.prepare(`DELETE FROM sensor_readings WHERE rowid IN (SELECT rowid FROM sensor_readings r WHERE ${oldWhere} ORDER BY recorded_at ASC LIMIT ${batchSize})`).run(cutoff);
+        changed += r1.changes + r2.changes;
+        if (r1.changes + r2.changes < batchSize) break;
+      }
+      console.log(`  deleted ${fmt(changed)} row(s)`);
     }
   }
 

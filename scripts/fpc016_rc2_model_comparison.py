@@ -482,8 +482,11 @@ if candidate_selected:
                     "features": FEATURES}
     candidate_artifact_path = os.path.join(ML_DIR, "rc2_candidate_coastal_model.pkl")
     joblib.dump(artifact, candidate_artifact_path)
-    joblib.dump(artifact, os.path.join(OUT_DIR, "fpc016_rc2_comparison_candidate.pkl"))
-    print(f"[RC2] Candidate artifact saved: {candidate_artifact_path}")
+    # VFD-10: this second copy was byte-identical to the one above and was
+    # removed. Writing it again would re-introduce the duplicate, so only the
+    # canonical path is written. The historical copy's checksum is preserved in
+    # data/scientific/canonical/candidate_artifact_dedup.json for audit.
+    print(f"[RC2] Candidate artifact saved (canonical): {candidate_artifact_path}")
 
 # ─── Compile report ───────────────────────────────────────────────────────────
 report = {

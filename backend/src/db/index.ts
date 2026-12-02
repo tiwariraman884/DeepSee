@@ -285,7 +285,59 @@ function runMigrations(db: any): void {
   addColumn("drone_inspections", "source_reading_id TEXT");
   try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_alerts_source_reading ON alerts(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
   try { db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_inspections_source_reading ON drone_inspections(source_reading_id) WHERE source_reading_id IS NOT NULL"); } catch {}
+
+  // ── S07 mission lifecycle columns (matches PG migration 005) ──────────────
+  // drone_inspections
+  addColumn("drone_inspections", "lifecycle_state TEXT NOT NULL DEFAULT 'en_route'");
+  addColumn("drone_inspections", "authorized_by TEXT");
+  addColumn("drone_inspections", "authorized_at TEXT");
+  addColumn("drone_inspections", "cancelled_by TEXT");
+  addColumn("drone_inspections", "cancelled_at TEXT");
+  addColumn("drone_inspections", "cancel_reason TEXT");
+  addColumn("drone_inspections", "failure_reason TEXT");
+  addColumn("drone_inspections", "correlation_id TEXT");
+  addColumn("drone_inspections", "transition_log TEXT NOT NULL DEFAULT '[]'");
+  // SQLite rejects ADD COLUMN with a non-constant default ("Cannot add a column
+  // with non-constant default"), and addColumn() swallows that error — so a
+  // literal `DEFAULT (datetime('now'))` silently left this column MISSING on
+  // every pre-existing database while appearing correct on fresh ones. Add it
+  // as a plain nullable column and backfill existing rows instead; PG migration
+  // 005 keeps `DEFAULT now()`, and both converge on the same populated values.
+  addColumn("drone_inspections", "updated_at TEXT");
+  try { db.exec("UPDATE drone_inspections SET updated_at = COALESCE(NULLIF(updated_at, ''), datetime('now')) WHERE updated_at IS NULL OR updated_at = ''"); } catch { /* no rows yet */ }
+  // inspection_evidence model identity columns
+  addColumn("inspection_evidence", "model_id TEXT");
+  addColumn("inspection_evidence", "model_version TEXT");
+  addColumn("inspection_evidence", "actual_model TEXT");
+  addColumn("inspection_evidence", "model_fallback INTEGER NOT NULL DEFAULT 0");
+  addColumn("inspection_evidence", "limitation TEXT");
   addColumn("users", "password_changed_at TEXT");
+  addColumn("users", "reset_token_hash TEXT");
+  addColumn("users", "reset_token_expires_at TEXT");
+
+  // ── S08 session revocation + monotonic session version (matches PG 006) ────
+  // Tokens carry a random `jti`; revocation stores only that opaque id until
+  // the token's own expiry. Never a token, signature or credential.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS revoked_sessions (
+      jti        TEXT PRIMARY KEY,
+      user_id    TEXT,
+      expires_at INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_revoked_sessions_expires
+      ON revoked_sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_revoked_sessions_user
+      ON revoked_sessions(user_id);
+  `);
+  // Monotonic per-user counter. Constant default only — see the updated_at
+  // note above for why a non-constant default is rejected here.
+  addColumn("users", "session_version INTEGER NOT NULL DEFAULT 0");
+  try {
+    db.exec(
+      "UPDATE users SET session_version = 0 WHERE session_version IS NULL"
+    );
+  } catch { /* no rows yet */ }
   db.exec(`
     CREATE TABLE IF NOT EXISTS device_credentials (
       device_id         TEXT PRIMARY KEY,

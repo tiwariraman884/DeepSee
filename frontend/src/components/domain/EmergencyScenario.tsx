@@ -96,7 +96,8 @@ export function EmergencyScenario() {
 
     const connect = () => {
       if (closed) return;
-      const sse = new EventSource("/api/sensors/stream");
+      // Authenticated feed (VFD-05) — the session cookie must be sent.
+      const sse = new EventSource("/api/sensors/stream", { withCredentials: true });
       sseRef.current = sse;
 
       sse.addEventListener("anomaly_alert", () => {
