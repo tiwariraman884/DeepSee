@@ -136,12 +136,12 @@ export class VisionPipeline {
     const now = Date.now();
     if (now - this.lastAcceptedAt < this.analysisIntervalMs) {
       this.framesDropped += 1;
-      this.persistFrameRow(frame, "DROPPED");
+      void this.persistFrameRow(frame, "DROPPED").catch(() => { /* best-effort telemetry */ });
       return "dropped-sampled";
     }
     if (this.queue.length >= this.maxQueue) {
       this.framesDropped += 1;
-      this.persistFrameRow(frame, "DROPPED");
+      void this.persistFrameRow(frame, "DROPPED").catch(() => { /* best-effort telemetry */ });
       sseManager.broadcast("vision_frame_dropped", {
         frameId: frame.frameId,
         inspectionId: frame.inspectionId,
@@ -195,7 +195,7 @@ export class VisionPipeline {
       pre = preprocessFrame(frame.buffer, quality.mimeType, DEFAULT_PREPROCESS_OPTIONS);
     } catch (e: any) {
       frame.processingStatus = "FAILED";
-      this.persistFrameRow(frame, "FAILED");
+      await this.persistFrameRow(frame, "FAILED").catch(() => { /* best-effort failure telemetry */ });
       eventBus.publish(TOPICS.VISION_FRAME_PROCESSED, {
         frameId: frame.frameId,
         inspectionId: frame.inspectionId,
@@ -223,10 +223,25 @@ export class VisionPipeline {
 
     // 4. Persist frame + store bytes for processed frames.
     frame.processingStatus = "PROCESSED";
+
+    try {
+      await this.persistFrameRow(frame, "PROCESSED");
+    } catch {
+      frame.processingStatus = "FAILED";
+      console.warn("[Vision] Processed frame persistence failed");
+      eventBus.publish(TOPICS.VISION_FRAME_PROCESSED, {
+        frameId: frame.frameId,
+        inspectionId: frame.inspectionId,
+        status: "FAILED",
+        reason: VisionErrorCode.VISION_STORAGE_FAILED,
+        timestamp: new Date().toISOString(),
+      });
+      return null;
+    }
+
     this.framesProcessed += 1;
     this.lastFrameAt = new Date().toISOString();
     this.lastFrameId = frame.frameId;
-    this.persistFrameRow(frame, "PROCESSED");
     try {
       this.storage.saveFrame(frame.frameId, frame.inspectionId, frame.buffer, quality.mimeType);
     } catch {
@@ -307,8 +322,8 @@ export class VisionPipeline {
     this.lastAcceptedAt = 0;
   }
 
-  private persistFrameRow(frame: VisionFrame, status: VisionProcessingStatus): void {
-    void dbExecute(
+  private async persistFrameRow(frame: VisionFrame, status: VisionProcessingStatus): Promise<void> {
+    await dbExecute(
       `INSERT INTO vision_frames
          (id, inspection_id, source_type, source_device_id, camera_id,
           sequence_number, captured_at, width, height, mime_type,
@@ -339,7 +354,7 @@ export class VisionPipeline {
         frame.inferenceMs,
         new Date().toISOString(),
       ]
-    ).catch(() => { /* telemetry persistence is best-effort */ });
+    );
   }
 }
 
