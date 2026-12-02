@@ -16,6 +16,7 @@
  *   V2f. Migration pattern survives a populated legacy table (non-constant default).
  */
 import { dbExecute, dbQueryOne, dbQuery } from "../db/adapter";
+import * as dbAdapter from "../db/adapter";
 import { getDb } from "../db";
 import { reserveDroneAtomic, releaseDroneReservation, transitionMissionState } from "../lib/missionLifecycle";
 import { DroneDispatcher } from "../lib/pipeline/droneDispatcher";
@@ -86,6 +87,18 @@ describe("VFD-01 — DroneDispatcher reservation atomicity", () => {
   });
 
   it("V1a — successful dispatch creates one inspection with valid alert_id", async () => {
+    const originalExecute = dbAdapter.dbExecute;
+    let activeAtInsert: string | null | undefined;
+
+    const persistence = jest.spyOn(dbAdapter, "dbExecute")
+      .mockImplementation(async (sql, params) => {
+        if (sql.includes("INSERT INTO drone_inspections")) {
+          activeAtInsert = dispatcher.getActiveInspectionId();
+        }
+        return originalExecute(sql, params);
+      });
+
+    try {
     eventBus.publish<AnomalyEvent>(TOPICS.ML_ANOMALY, makeAnomaly());
 
     // Wait for async dispatch to complete
@@ -116,6 +129,10 @@ describe("VFD-01 — DroneDispatcher reservation atomicity", () => {
     const drone = await dbQueryOne<any>("SELECT status, current_mission_id FROM drones WHERE id = $1", [DRONE_ID]);
     expect(drone.status).toBe("active");
     expect(drone.current_mission_id).toBe(inspId!);
+    expect(activeAtInsert).toBeNull();
+    } finally {
+      persistence.mockRestore();
+    }
   });
 
   it("V1b — forced INSERT failure rolls back reservation; drone returns to idle, guard cleared", async () => {

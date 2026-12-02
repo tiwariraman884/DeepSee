@@ -258,8 +258,6 @@ export class DroneDispatcher {
       return;
     }
 
-    this.activeInspection = { id: inspectionId, droneId: drone.id, startedAt: Date.now() };
-
     const alertId = `alert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     try {
       await dbExecute(
@@ -288,7 +286,7 @@ export class DroneDispatcher {
           at: startedAt,
         },
       ];
-      await dbExecute(
+      const inserted = await dbExecute(
         `INSERT INTO drone_inspections
          (id, drone_id, drone_name, alert_id, sensor_id, sensor_name, phase, lifecycle_state, eta_seconds, progress,
           target_lat, target_lng, origin_lat, origin_lng, route_json, started_at, selection_reason, distance_km, source_reading_id, correlation_id, transition_log)
@@ -303,6 +301,10 @@ export class DroneDispatcher {
           JSON.stringify(initialLog),
         ]
       );
+
+      if (inserted.rowCount !== 1) {
+        throw new Error("Inspection insert did not create a mission");
+      }
     } catch (inspErr: any) {
       // Inspection INSERT failed — this reservation is now stranded.
       // The drone was atomically moved to 'active' but no inspection record
@@ -329,6 +331,14 @@ export class DroneDispatcher {
       }
       return;
     }
+
+    // Publish the mission only after persistence succeeds.
+    // The dispatching guard protects the pending insertion.
+    this.activeInspection = {
+      id: inspectionId,
+      droneId: drone.id,
+      startedAt: Date.now(),
+    };
 
     // Broadcast dispatch
     recordSpan({

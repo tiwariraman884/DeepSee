@@ -330,6 +330,14 @@ describe("I/J. evidence frame linkage and provenance", () => {
     const detection = await pipe.processNext();
     expect(detection).toBeTruthy();
 
+    const persistedFrame = await dbQueryOne<any>(
+      "SELECT source_type, processing_status FROM vision_frames WHERE id = $1",
+      [frame.frameId]
+    );
+    expect(persistedFrame).not.toBeNull();
+    expect(persistedFrame.source_type).toBe(VisionSourceType.FIXTURE_VIDEO);
+    expect(persistedFrame.processing_status).toBe("PROCESSED");
+
     const evidenceId = await persistVisionEvidence({
       inspectionId: "insp-vision-test",
       droneId: "drone-test",
@@ -350,6 +358,27 @@ describe("I/J. evidence frame linkage and provenance", () => {
     expect(isTestVisionSource(frame.sourceType)).toBe(true);
     expect(isHardwareVisionSource(frame.sourceType)).toBe(false);
     pipe.resetForTests();
+  });
+
+  it("does not return a successful detection if frame persistence fails", async () => {
+    const pipe = freshPipeline();
+    const frame = makeFrame({
+      sourceType: VisionSourceType.FIXTURE_VIDEO,
+    });
+
+    const persistence = jest.spyOn(
+      pipe as any, "persistFrameRow"
+    ).mockRejectedValueOnce(new Error("fixture database failure"));
+
+    try {
+      expect(pipe.submitFrame(frame)).toBe("queued");
+      expect(await pipe.processNext()).toBeNull();
+      expect(frame.processingStatus).toBe("FAILED");
+      expect(pipe.getCounters().framesProcessed).toBe(0);
+    } finally {
+      persistence.mockRestore();
+      pipe.resetForTests();
+    }
   });
 });
 
