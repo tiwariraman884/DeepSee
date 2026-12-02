@@ -1,11 +1,26 @@
 {
   "testEnvironment": "node",
-  "roots": ["<rootDir>/src"],
-  "testMatch": ["**/__tests__/**/*.test.ts"],
+  "roots": [
+    "<rootDir>/src"
+  ],
+  "testMatch": [
+    "**/__tests__/**/*.test.ts"
+  ],
   "transform": {
-    "^.+\\.ts$": "esbuild-jest"
+    "^.+\\.ts$": [
+      "ts-jest",
+      {
+        "tsconfig": {
+          "isolatedModules": true
+        }
+      }
+    ]
   },
-  "setupFiles": ["<rootDir>/jest.setup.ts"],
-  "setupFilesAfterEnv": ["<rootDir>/jest.setupAfterEnv.ts"],
+  "setupFiles": [
+    "<rootDir>/jest.setup.ts"
+  ],
+  "setupFilesAfterEnv": [
+    "<rootDir>/jest.setupAfterEnv.ts"
+  ],
   "globalTeardown": "<rootDir>/jest.globalTeardown.js"
 }

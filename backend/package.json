@@ -7,8 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "vision:camera:test": "tsx scripts/vision-camera-test.ts",
-    "test": "jest --config jest.config.json --verbose --maxWorkers 1",
-    "postinstall": "node scripts/patch-esbuild-jest.js"
+    "test": "jest --config jest.config.json --verbose --maxWorkers 1"
   },
   "keywords": [],
   "author": "",
@@ -40,10 +39,9 @@
     "@types/pdfkit": "^0.17.6",
     "@types/supertest": "^7.2.1",
     "esbuild": "^0.28.2",
-    "esbuild-jest": "^0.5.0",
-    "jest": "^30.5.2",
+    "jest": "30.4.2",
     "supertest": "^7.3.0",
-    "ts-jest": "^29.4.14",
+    "ts-jest": "29.4.14",
     "typescript": "^6.0.3"
   }
 }
