@@ -4,7 +4,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 COPY backend/package*.json ./
 COPY backend/scripts/ ./scripts/
-RUN npm ci --omit=dev --legacy-peer-deps && npm install --no-save tsx
+RUN npm ci --omit=dev --legacy-peer-deps
 
 # Stage 2: Runtime image (Debian 13 Trixie slim; no build toolchain or npm CLI)
 FROM node:22-trixie-slim

@@ -1,4 +1,7 @@
 {
+  "$deprecated": true,
+  "$supersededBy": "data/scientific/canonical/canonical_evaluation_report.json",
+  "$reason": "VFD-03/VFD-04: this comparison bypassed the production station/domain applicability guards (it scored every row as if the model produced a verdict), so MODEL_NOT_APPLICABLE abstentions were effectively counted as true negatives. Its dev_val=2877 / dev_test=1391 also disagree with the RC1 manifest (672/960). Retained unmodified for audit only.",
   "generatedAt": "2026-11-30T20:20:01Z",
   "scope": "FPC-016 RC2 \u2014 bounded anomaly model comparison",
   "evaluationDatasets": {

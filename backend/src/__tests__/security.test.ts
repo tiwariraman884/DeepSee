@@ -31,10 +31,14 @@ app.use("/api/auth", authRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/sensors", sensorsRoutes);
 
-/** Mint an HS256 token the way routes/auth.ts does. */
+/** Mint an HS256 token the way routes/auth.ts does.
+ *  A unique `jti` is required (an unrevocable token is rejected) and `ver`
+ *  defaults to 0, matching a user whose session version was never bumped.
+ */
 function mint(payload: Record<string, unknown>, secret = SECRET): string {
+  const full = { jti: crypto.randomBytes(16).toString("base64url"), ver: 0, ...payload };
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const body = Buffer.from(JSON.stringify(full)).toString("base64url");
   const sig = crypto.createHmac("sha256", secret).update(`${header}.${body}`).digest("base64url");
   return `${header}.${body}.${sig}`;
 }
@@ -75,7 +79,7 @@ describe("verifyToken — JWT verification", () => {
   it("rejects a payload tampered with after signing", () => {
     const t = mint({ id: "u-sec-alice", role: "user", exp: future() });
     const [h, , s] = t.split(".");
-    const evilBody = Buffer.from(JSON.stringify({ id: "u-sec-bob", role: "admin", exp: future() })).toString("base64url");
+    const evilBody = Buffer.from(JSON.stringify({ id: "u-sec-bob", role: "admin", exp: future(), jti: "x", ver: 0 })).toString("base64url");
     expect(verifyToken(`${h}.${evilBody}.${s}`)).toBeNull();
   });
 
@@ -96,6 +100,16 @@ describe("verifyToken — JWT verification", () => {
     expect(verifyToken(mint({ role: "user", exp: future() }))).toBeNull();
     expect(verifyToken(mint({ id: "u-sec-alice", exp: future() }))).toBeNull();
     expect(verifyToken(mint({ id: "", role: "user", exp: future() }))).toBeNull();
+  });
+
+  it("rejects a token with no jti (unrevocable tokens are not accepted)", () => {
+    // `mint` always adds a jti; strip it to simulate a pre-revocation token.
+    const t = mint({ id: "u-sec-alice", role: "user", exp: future() });
+    const [h, , s] = t.split(".");
+    const body = Buffer.from(JSON.stringify({ id: "u-sec-alice", role: "user", exp: future(), ver: 0 })).toString("base64url");
+    const sig = crypto.createHmac("sha256", SECRET).update(`${h}.${body}`).digest("base64url");
+    expect(verifyToken(`${h}.${body}.${sig}`)).toBeNull();
+    void s;
   });
 
   it("rejects an alg=none token (algorithm confusion)", () => {

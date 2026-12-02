@@ -19,13 +19,21 @@ import { initSensorPipeline, shutdownSensorPipelineAsync } from "../lib/sensorPi
 
 const SECRET = process.env.AUTH_SECRET!;
 
-function makeJwt(payload: { id: string; role: string; email?: string; iat?: number; exp?: number }): string {
+function makeJwt(payload: { id: string; role: string; email?: string; iat?: number; exp?: number; ver?: number }): string {
   const now = Math.floor(Date.now() / 1000);
-  const full = { iat: now, exp: now + 3600, ...payload };
+  // Mint with a unique `jti` and the user's CURRENT session version, exactly as
+  // routes/auth.ts does. Without a `jti` the token is unrevocable and rejected.
+  const full = { iat: now, exp: now + 3600, jti: crypto.randomBytes(16).toString("base64url"), ver: 0, ...payload };
   const h = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const p = Buffer.from(JSON.stringify(full)).toString("base64url");
   const sig = crypto.createHmac("sha256", SECRET).update(`${h}.${p}`).digest("base64url");
   return `${h}.${p}.${sig}`;
+}
+
+/** Current persisted session version for a user (0 when never bumped). */
+async function verOf(userId: string): Promise<number> {
+  const row = await dbQueryOne<any>("SELECT session_version FROM users WHERE id = $1", [userId]);
+  return Number(row?.session_version ?? 0);
 }
 
 function buildStrictApp() {
@@ -90,7 +98,7 @@ describe("S05 Production Security Engineering", () => {
   });
 
   it("S05-01: password change invalidates prior JWTs and issues fresh valid session", async () => {
-    const oldToken = makeJwt({ id: "u-s05-user", role: "user", iat: Math.floor(Date.now() / 1000) - 30 });
+    const oldToken = makeJwt({ id: "u-s05-user", role: "user", iat: Math.floor(Date.now() / 1000) - 30, ver: await verOf("u-s05-user") });
     const meBefore = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${oldToken}`);
     expect(meBefore.status).toBe(200);
 
@@ -106,7 +114,7 @@ describe("S05 Production Security Engineering", () => {
       .send({ currentPassword: TEST_USER_PW, newPassword: TEST_NEW_USER_PW });
     expect(changeRes.status).toBe(200);
 
-    // Old token issued before password_changed_at must now be rejected
+    // Old token minted at the PREVIOUS session version must now be rejected.
     const meOldAfter = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${oldToken}`);
     expect(meOldAfter.status).toBe(401);
 
@@ -118,8 +126,8 @@ describe("S05 Production Security Engineering", () => {
   }, 15_000);
 
   it("S05-02: enforces RBAC across outbox, audit-logs, device lifecycle, and dataset imports", async () => {
-    const userToken = makeJwt({ id: "u-s05-user", role: "user" });
-    const adminToken = makeJwt({ id: "u-s05-admin", role: "admin" });
+    const userToken = makeJwt({ id: "u-s05-user", role: "user", ver: await verOf("u-s05-user") });
+    const adminToken = makeJwt({ id: "u-s05-admin", role: "admin", ver: await verOf("u-s05-admin") });
 
     for (const [method, url] of [
       ["get", "/api/system/outbox"],
@@ -144,7 +152,7 @@ describe("S05 Production Security Engineering", () => {
   });
 
   it("S05-03: supports rotating grace key and blocks revoked device credentials", async () => {
-    const adminToken = makeJwt({ id: "u-s05-admin", role: "admin" });
+    const adminToken = makeJwt({ id: "u-s05-admin", role: "admin", ver: await verOf("u-s05-admin") });
     const body = JSON.stringify({ readingId: `s05-rot-${Date.now()}`, sensorId: "sensor_001", temperature: 4.2 });
 
     // Rotating old key works during grace period
@@ -185,7 +193,7 @@ describe("S05 Production Security Engineering", () => {
   });
 
   it("S05-04: rejects untrusted dataset sourceUrl (SSRF guard) and oversized imports", async () => {
-    const adminToken = makeJwt({ id: "u-s05-admin", role: "admin" });
+    const adminToken = makeJwt({ id: "u-s05-admin", role: "admin", ver: await verOf("u-s05-admin") });
 
     const ssrfRes = await request(app)
       .post("/api/datasets/import/argo")

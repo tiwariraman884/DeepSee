@@ -55,7 +55,9 @@ beforeEach(async () => {
   await new Promise((r) => setTimeout(r, 1000));
   resetSensorPipelineForTests();
   eventBus.clear();
-  await dbExecute("UPDATE drones SET status = 'idle', battery = GREATEST(battery, 90)");
+  // GREATEST() is PostgreSQL-only; SQLite has no such function. Use a portable
+  // CASE expression so the same fixture works on both drivers.
+  await dbExecute("UPDATE drones SET status = 'idle', battery = CASE WHEN battery < 90 THEN 90 ELSE battery END");
 });
 
 afterEach(() => {

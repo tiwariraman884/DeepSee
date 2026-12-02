@@ -1,0 +1,623 @@
+{
+  "canonicalManifest": "data/scientific/canonical/canonical_manifest.json",
+  "dataProvenance": {
+    "observed": "UNLABELLED \u2014 no ground-truth pollution labels exist for these rows.",
+    "synthetic": "SYNTHETIC_LABELLED \u2014 injected perturbations, not observed pollution."
+  },
+  "datasetCounts": {
+    "dev_test": 960,
+    "dev_train": 4029,
+    "dev_val": 960,
+    "eval_holdout": 2874,
+    "synthetic_labelled": 300
+  },
+  "evaluationSampleSet": {
+    "commonApplicableByPartition": {
+      "dev_test": {
+        "baseline_production_coastal": {
+          "conditionalFpr": null,
+          "flagged": 0
+        },
+        "coastal_candidate_unguarded": {
+          "conditionalFpr": null,
+          "flagged": 0
+        },
+        "commonApplicableRows": 0,
+        "rc2_candidate": {
+          "conditionalFpr": null,
+          "flagged": 0
+        }
+      },
+      "dev_val": {
+        "baseline_production_coastal": {
+          "conditionalFpr": null,
+          "flagged": 0
+        },
+        "coastal_candidate_unguarded": {
+          "conditionalFpr": null,
+          "flagged": 0
+        },
+        "commonApplicableRows": 0,
+        "rc2_candidate": {
+          "conditionalFpr": null,
+          "flagged": 0
+        }
+      },
+      "eval_holdout": {
+        "baseline_production_coastal": {
+          "conditionalFpr": null,
+          "flagged": 0
+        },
+        "coastal_candidate_unguarded": {
+          "conditionalFpr": null,
+          "flagged": 0
+        },
+        "commonApplicableRows": 0,
+        "rc2_candidate": {
+          "conditionalFpr": null,
+          "flagged": 0
+        }
+      }
+    },
+    "note": "Every model scored the SAME canonical CSVs; rows differ only by applicability.",
+    "partitions": {
+      "dev_test": {
+        "rows": 960,
+        "sha256": "b3136e4691161119a8589e717e48db2e90582c46f587514d83bcccc4732fdb06"
+      },
+      "dev_train": {
+        "rows": 4029,
+        "sha256": "27b983ad5de393a39f5154b01e37ab560d7e673583cbe43d838c6c649f53510c"
+      },
+      "dev_val": {
+        "rows": 960,
+        "sha256": "91f1f13b3a5e0c37b31f7ee5dc0613a2e3cc03edfde8c23c1502a3123acbd3b9"
+      },
+      "eval_holdout": {
+        "rows": 2874,
+        "sha256": "d04c456d7c8d9311ba9a89fe489b4cab96ad6ad70cdf7be275ce7e61af6fc29e"
+      }
+    },
+    "synthetic": {
+      "rows": 300,
+      "sha256": "20d441a2df548524d906a303f238cc12de9acafce352ad82afa6f9fe6612e27b"
+    },
+    "unavailableComparisons": [
+      {
+        "comparison": "precision/F1/F2/conditional-FPR vs this partition",
+        "model": "baseline_production_coastal",
+        "notEstimatedBecause": "Estimating from abstained rows would invent performance.",
+        "partition": "dev_test",
+        "reason": "The model abstained on all 960 rows of dev_test (MODEL_NOT_APPLICABLE), so no prediction exists to compare. Metrics are undefined, not zero and not perfect."
+      },
+      {
+        "comparison": "precision/F1/F2/conditional-FPR vs this partition",
+        "model": "baseline_production_coastal",
+        "notEstimatedBecause": "Estimating from abstained rows would invent performance.",
+        "partition": "eval_holdout",
+        "reason": "The model abstained on all 2,874 rows of eval_holdout (MODEL_NOT_APPLICABLE), so no prediction exists to compare. Metrics are undefined, not zero and not perfect."
+      },
+      {
+        "comparison": "precision/F1/F2/conditional-FPR vs this partition",
+        "model": "rc2_candidate",
+        "notEstimatedBecause": "Estimating from abstained rows would invent performance.",
+        "partition": "dev_val",
+        "reason": "The model abstained on all 960 rows of dev_val (MODEL_NOT_APPLICABLE), so no prediction exists to compare. Metrics are undefined, not zero and not perfect."
+      },
+      {
+        "comparison": "precision/F1/F2/conditional-FPR vs this partition",
+        "model": "rc2_candidate",
+        "notEstimatedBecause": "Estimating from abstained rows would invent performance.",
+        "partition": "dev_test",
+        "reason": "The model abstained on all 960 rows of dev_test (MODEL_NOT_APPLICABLE), so no prediction exists to compare. Metrics are undefined, not zero and not perfect."
+      },
+      {
+        "comparison": "precision/F1/F2/conditional-FPR vs this partition",
+        "model": "rc2_candidate",
+        "notEstimatedBecause": "Estimating from abstained rows would invent performance.",
+        "partition": "eval_holdout",
+        "reason": "The model abstained on all 2,874 rows of eval_holdout (MODEL_NOT_APPLICABLE), so no prediction exists to compare. Metrics are undefined, not zero and not perfect."
+      },
+      {
+        "comparison": "precision/F1/F2/conditional-FPR vs this partition",
+        "model": "coastal_candidate_unguarded",
+        "notEstimatedBecause": "Estimating from abstained rows would invent performance.",
+        "partition": "dev_test",
+        "reason": "The model abstained on all 960 rows of dev_test (MODEL_NOT_APPLICABLE), so no prediction exists to compare. Metrics are undefined, not zero and not perfect."
+      },
+      {
+        "comparison": "precision/F1/F2/conditional-FPR vs this partition",
+        "model": "coastal_candidate_unguarded",
+        "notEstimatedBecause": "Estimating from abstained rows would invent performance.",
+        "partition": "eval_holdout",
+        "reason": "The model abstained on all 2,874 rows of eval_holdout (MODEL_NOT_APPLICABLE), so no prediction exists to compare. Metrics are undefined, not zero and not perfect."
+      },
+      {
+        "comparison": "head-to-head on common applicable samples",
+        "model": "all",
+        "notEstimatedBecause": "A head-to-head number here would compare different rows.",
+        "partition": "dev_val/dev_test/eval_holdout",
+        "reason": "No partition contains rows that EVERY evaluated model can score: the rc2_candidate was trained on apaebwq/hudtswq/pdbbywq and the dev partitions where the production model is applicable are elksmwq/cbvtcwq. There is therefore no common sample set."
+      }
+    ]
+  },
+  "limitations": [
+    "Observed NOAA NERRS rows are UNLABELLED. No pollution ground truth exists, so conditional FPR is measured on nominal proxies (QC-passed, assumed non-anomalous).",
+    "Synthetic recall measures separation from injected perturbations only; it is NOT validated real-world pollution detection accuracy.",
+    "MODEL_NOT_APPLICABLE / abstention is reported separately and is never counted as a true negative, so precision/recall here are conditional on applicability.",
+    "Single month (October 2025) and one geographic scope; seasonal and regional generalisation are unverified.",
+    "Candidate models are evaluated only; none is promoted into production."
+  ],
+  "models": {
+    "baseline_production_coastal": {
+      "kind": "production",
+      "partitions": {
+        "dev_test": {
+          "abstainedRows": 960,
+          "abstentionRate": 1.0,
+          "applicableRows": 0,
+          "conditionalFprOnNominalProxies": null,
+          "coverage": 0.0,
+          "flaggedAmongApplicable": 0,
+          "labelledMetrics": {
+            "f1": null,
+            "f2": null,
+            "fn": 63,
+            "fp": 0,
+            "metricsUndefinedReason": "no applicable negative samples \u2014 precision/F1/F2 undefined",
+            "negativeApplicableSamples": 0,
+            "positiveApplicableSamples": 192,
+            "precision": null,
+            "recall": null,
+            "recall_abstainedSynthetic": 108,
+            "tn": 0,
+            "tp": 129
+          },
+          "perStation": {
+            "sapdcwq": {
+              "abstainedRows": 960,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 960
+            }
+          },
+          "routing": {
+            "coastal": 0,
+            "deepOcean": 0,
+            "notApplicable": 960
+          },
+          "totalRows": 960
+        },
+        "dev_train": {
+          "abstainedRows": 1344,
+          "abstentionRate": 0.3336,
+          "applicableRows": 2685,
+          "conditionalFprOnNominalProxies": 0.0041,
+          "coverage": 0.6664,
+          "flaggedAmongApplicable": 11,
+          "perStation": {
+            "apaebwq": {
+              "abstainedRows": 0,
+              "applicableRows": 1343,
+              "conditionalFpr": 0.0082,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 11,
+              "rows": 1343
+            },
+            "hudtswq": {
+              "abstainedRows": 1344,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 1344
+            },
+            "pdbbywq": {
+              "abstainedRows": 0,
+              "applicableRows": 1342,
+              "conditionalFpr": 0.0,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 1342
+            }
+          },
+          "routing": {
+            "coastal": 2685,
+            "deepOcean": 0,
+            "notApplicable": 1344
+          },
+          "totalRows": 4029
+        },
+        "dev_val": {
+          "abstainedRows": 576,
+          "abstentionRate": 0.6,
+          "applicableRows": 384,
+          "conditionalFprOnNominalProxies": 0.1042,
+          "coverage": 0.4,
+          "flaggedAmongApplicable": 40,
+          "labelledMetrics": {
+            "f1": 0.7147,
+            "f2": 0.6884,
+            "fn": 63,
+            "fp": 40,
+            "metricsUndefinedReason": null,
+            "negativeApplicableSamples": 384,
+            "positiveApplicableSamples": 192,
+            "precision": 0.7633,
+            "recall": 0.6719,
+            "recall_abstainedSynthetic": 108,
+            "tn": 344,
+            "tp": 129
+          },
+          "perStation": {
+            "cbvtcwq": {
+              "abstainedRows": 576,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 576
+            },
+            "elksmwq": {
+              "abstainedRows": 0,
+              "applicableRows": 384,
+              "conditionalFpr": 0.1042,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 40,
+              "rows": 384
+            }
+          },
+          "routing": {
+            "coastal": 350,
+            "deepOcean": 34,
+            "notApplicable": 576
+          },
+          "totalRows": 960
+        },
+        "eval_holdout": {
+          "abstainedRows": 2874,
+          "abstentionRate": 1.0,
+          "applicableRows": 0,
+          "conditionalFprOnNominalProxies": null,
+          "coverage": 0.0,
+          "flaggedAmongApplicable": 0,
+          "labelledMetrics": {
+            "f1": null,
+            "f2": null,
+            "fn": 63,
+            "fp": 0,
+            "metricsUndefinedReason": "no applicable negative samples \u2014 precision/F1/F2 undefined",
+            "negativeApplicableSamples": 0,
+            "positiveApplicableSamples": 192,
+            "precision": null,
+            "recall": null,
+            "recall_abstainedSynthetic": 108,
+            "tn": 0,
+            "tp": 129
+          },
+          "perStation": {
+            "grblrwq": {
+              "abstainedRows": 2874,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 2874
+            }
+          },
+          "routing": {
+            "coastal": 0,
+            "deepOcean": 0,
+            "notApplicable": 2874
+          },
+          "totalRows": 2874
+        }
+      },
+      "threshold": -0.6665125846647815
+    },
+    "coastal_candidate_unguarded": {
+      "kind": "candidate",
+      "partitions": {
+        "dev_test": {
+          "abstainedRows": 960,
+          "abstentionRate": 1.0,
+          "applicableRows": 0,
+          "conditionalFprOnNominalProxies": null,
+          "coverage": 0.0,
+          "flaggedAmongApplicable": 0,
+          "labelledMetrics": {
+            "f1": null,
+            "f2": null,
+            "fn": 63,
+            "fp": 0,
+            "metricsUndefinedReason": "no applicable negative samples \u2014 precision/F1/F2 undefined",
+            "negativeApplicableSamples": 0,
+            "positiveApplicableSamples": 192,
+            "precision": null,
+            "recall": null,
+            "recall_abstainedSynthetic": 108,
+            "tn": 0,
+            "tp": 129
+          },
+          "perStation": {
+            "sapdcwq": {
+              "abstainedRows": 960,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 960
+            }
+          },
+          "totalRows": 960
+        },
+        "dev_train": {
+          "abstainedRows": 1344,
+          "abstentionRate": 0.3336,
+          "applicableRows": 2685,
+          "conditionalFprOnNominalProxies": 0.0041,
+          "coverage": 0.6664,
+          "flaggedAmongApplicable": 11,
+          "perStation": {
+            "apaebwq": {
+              "abstainedRows": 0,
+              "applicableRows": 1343,
+              "conditionalFpr": 0.0082,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 11,
+              "rows": 1343
+            },
+            "hudtswq": {
+              "abstainedRows": 1344,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 1344
+            },
+            "pdbbywq": {
+              "abstainedRows": 0,
+              "applicableRows": 1342,
+              "conditionalFpr": 0.0,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 1342
+            }
+          },
+          "totalRows": 4029
+        },
+        "dev_val": {
+          "abstainedRows": 576,
+          "abstentionRate": 0.6,
+          "applicableRows": 384,
+          "conditionalFprOnNominalProxies": 0.0156,
+          "coverage": 0.4,
+          "flaggedAmongApplicable": 6,
+          "labelledMetrics": {
+            "f1": 0.789,
+            "f2": 0.7143,
+            "fn": 63,
+            "fp": 6,
+            "metricsUndefinedReason": null,
+            "negativeApplicableSamples": 384,
+            "positiveApplicableSamples": 192,
+            "precision": 0.9556,
+            "recall": 0.6719,
+            "recall_abstainedSynthetic": 108,
+            "tn": 378,
+            "tp": 129
+          },
+          "perStation": {
+            "cbvtcwq": {
+              "abstainedRows": 576,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 576
+            },
+            "elksmwq": {
+              "abstainedRows": 0,
+              "applicableRows": 384,
+              "conditionalFpr": 0.0156,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 6,
+              "rows": 384
+            }
+          },
+          "totalRows": 960
+        },
+        "eval_holdout": {
+          "abstainedRows": 2874,
+          "abstentionRate": 1.0,
+          "applicableRows": 0,
+          "conditionalFprOnNominalProxies": null,
+          "coverage": 0.0,
+          "flaggedAmongApplicable": 0,
+          "labelledMetrics": {
+            "f1": null,
+            "f2": null,
+            "fn": 63,
+            "fp": 0,
+            "metricsUndefinedReason": "no applicable negative samples \u2014 precision/F1/F2 undefined",
+            "negativeApplicableSamples": 0,
+            "positiveApplicableSamples": 192,
+            "precision": null,
+            "recall": null,
+            "recall_abstainedSynthetic": 108,
+            "tn": 0,
+            "tp": 129
+          },
+          "perStation": {
+            "grblrwq": {
+              "abstainedRows": 2874,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 2874
+            }
+          },
+          "totalRows": 2874
+        }
+      },
+      "threshold": -0.6665125846647815
+    },
+    "rc2_candidate": {
+      "kind": "candidate",
+      "partitions": {
+        "dev_test": {
+          "abstainedRows": 960,
+          "abstentionRate": 1.0,
+          "applicableRows": 0,
+          "conditionalFprOnNominalProxies": null,
+          "coverage": 0.0,
+          "flaggedAmongApplicable": 0,
+          "labelledMetrics": {
+            "f1": null,
+            "f2": null,
+            "fn": 117,
+            "fp": 0,
+            "metricsUndefinedReason": "no applicable negative samples \u2014 precision/F1/F2 undefined",
+            "negativeApplicableSamples": 0,
+            "positiveApplicableSamples": 300,
+            "precision": null,
+            "recall": null,
+            "recall_abstainedSynthetic": 0,
+            "tn": 0,
+            "tp": 183
+          },
+          "perStation": {
+            "sapdcwq": {
+              "abstainedRows": 960,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 960
+            }
+          },
+          "totalRows": 960
+        },
+        "dev_train": {
+          "abstainedRows": 0,
+          "abstentionRate": 0.0,
+          "applicableRows": 4029,
+          "conditionalFprOnNominalProxies": 0.0002,
+          "coverage": 1.0,
+          "flaggedAmongApplicable": 1,
+          "perStation": {
+            "apaebwq": {
+              "abstainedRows": 0,
+              "applicableRows": 1343,
+              "conditionalFpr": 0.0,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 1343
+            },
+            "hudtswq": {
+              "abstainedRows": 0,
+              "applicableRows": 1344,
+              "conditionalFpr": 0.0007,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 1,
+              "rows": 1344
+            },
+            "pdbbywq": {
+              "abstainedRows": 0,
+              "applicableRows": 1342,
+              "conditionalFpr": 0.0,
+              "coverage": 1.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 1342
+            }
+          },
+          "totalRows": 4029
+        },
+        "dev_val": {
+          "abstainedRows": 960,
+          "abstentionRate": 1.0,
+          "applicableRows": 0,
+          "conditionalFprOnNominalProxies": null,
+          "coverage": 0.0,
+          "flaggedAmongApplicable": 0,
+          "labelledMetrics": {
+            "f1": null,
+            "f2": null,
+            "fn": 117,
+            "fp": 0,
+            "metricsUndefinedReason": "no applicable negative samples \u2014 precision/F1/F2 undefined",
+            "negativeApplicableSamples": 0,
+            "positiveApplicableSamples": 300,
+            "precision": null,
+            "recall": null,
+            "recall_abstainedSynthetic": 0,
+            "tn": 0,
+            "tp": 183
+          },
+          "perStation": {
+            "cbvtcwq": {
+              "abstainedRows": 576,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 576
+            },
+            "elksmwq": {
+              "abstainedRows": 384,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 384
+            }
+          },
+          "totalRows": 960
+        },
+        "eval_holdout": {
+          "abstainedRows": 2874,
+          "abstentionRate": 1.0,
+          "applicableRows": 0,
+          "conditionalFprOnNominalProxies": null,
+          "coverage": 0.0,
+          "flaggedAmongApplicable": 0,
+          "labelledMetrics": {
+            "f1": null,
+            "f2": null,
+            "fn": 117,
+            "fp": 0,
+            "metricsUndefinedReason": "no applicable negative samples \u2014 precision/F1/F2 undefined",
+            "negativeApplicableSamples": 0,
+            "positiveApplicableSamples": 300,
+            "precision": null,
+            "recall": null,
+            "recall_abstainedSynthetic": 0,
+            "tn": 0,
+            "tp": 183
+          },
+          "perStation": {
+            "grblrwq": {
+              "abstainedRows": 2874,
+              "applicableRows": 0,
+              "conditionalFpr": null,
+              "coverage": 0.0,
+              "flaggedAmongApplicable": 0,
+              "rows": 2874
+            }
+          },
+          "totalRows": 2874
+        }
+      },
+      "threshold": 4.5787855616269613e-14,
+      "trainedOnStations": [
+        "apaebwq",
+        "hudtswq",
+        "pdbbywq"
+      ]
+    }
+  },
+  "schemaVersion": "2.0.0"
+}

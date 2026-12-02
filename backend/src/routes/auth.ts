@@ -7,7 +7,9 @@ import { validate } from "../lib/validate";
 import { loginSchema, signupSchema, profilePatchSchema } from "../lib/validation";
 import { requireAuth } from "../lib/authMiddleware";
 import { revokeToken } from "../lib/authMiddleware";
+import { bumpSessionVersion, newSessionId } from "../lib/sessionRevocation";
 import { recordAuditEvent } from "../lib/auditLog";
+import { rateLimit } from "../lib/rateLimit";
 
 const router = Router();
 
@@ -35,9 +37,21 @@ async function verifyPassword(plain: string, stored: string): Promise<boolean> {
   return sha === stored;
 }
 
-function issueToken(res: any, user: { id: string; role: string; email?: string }) {
+function issueToken(res: any, user: { id: string; role: string; email?: string }, sessionVersion?: number) {
   const now = Math.floor(Date.now() / 1000);
-  const full = { id: user.id, email: user.email || "", role: user.role, iat: now, exp: now + 60 * 60 * 24 * 7 };
+  const ver = sessionVersion ?? 0;
+  // `jti` is the ONLY thing persisted on revocation; `ver` binds the token to
+  // the user's current session version so password change/reset can invalidate
+  // it without comparing second-resolution timestamps (VFD-06).
+  const full = {
+    id: user.id,
+    email: user.email || "",
+    role: user.role,
+    iat: now,
+    exp: now + 60 * 60 * 24 * 7,
+    jti: newSessionId(),
+    ver,
+  };
   const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
   const body = b64url(JSON.stringify(full));
   const unsigned = `${header}.${body}`;
@@ -79,7 +93,7 @@ router.post("/login", validate(loginSchema), async (req, res) => {
       await dbExecute("UPDATE users SET password_hash = $1, password = '' WHERE id = $2", [upgraded, user.id]);
     }
 
-    issueToken(res, user);
+    issueToken(res, user, Number(user.session_version ?? 0));
     if (user.role === "admin") {
       await recordAuditEvent({ actorId: user.id, actorType: "admin", action: "auth.login.admin", targetType: "user", targetId: user.id, outcome: "success" });
     }
@@ -109,7 +123,7 @@ router.post("/signup", validate(signupSchema), async (req, res) => {
     );
 
     const user = { id, name, email, role: "user" };
-    issueToken(res, user);
+    issueToken(res, user, 0);
     await recordAuditEvent({ actorId: id, actorType: "user", action: "auth.signup", targetType: "user", targetId: id, outcome: "success" });
     return res.status(201).json({ success: true, user });
   } catch (err) {
@@ -118,15 +132,29 @@ router.post("/signup", validate(signupSchema), async (req, res) => {
   }
 });
 
-router.post("/logout", (req, res) => {
-  // Revoke the token server-side so it cannot be replayed during its remaining
-  // lifetime even if the caller retains a copy of the cookie.
+router.post("/logout", async (req, res) => {
+  // Revoke the token PERSISTENTLY so it cannot be replayed during its remaining
+  // lifetime — after a restart or against another instance — even if the
+  // caller retains a copy of the cookie. Only the token's opaque `jti` is
+  // stored, never the token itself.
   const tokenFromHeader = req.headers.authorization?.startsWith("Bearer ")
     ? req.headers.authorization.slice(7)
     : null;
   const tokenFromCookie = req.cookies?.["auth-token"] || req.cookies?.session_token;
   const rawToken = tokenFromHeader ?? tokenFromCookie;
-  if (rawToken) revokeToken(rawToken);
+  if (rawToken) {
+    try {
+      await revokeToken(rawToken);
+    } catch (err) {
+      // Fail closed: if revocation could not be persisted, tell the client the
+      // logout did not take effect rather than implying the token is dead.
+      console.error("[Auth] Logout revocation failed:", err);
+      return res.status(503).json({
+        error: { message: "Could not complete logout. Please retry." },
+        code: "REVOCATION_UNAVAILABLE",
+      });
+    }
+  }
 
   res.clearCookie("auth-token", { path: "/" });
   res.clearCookie("session_token", { path: "/" });
@@ -249,15 +277,16 @@ router.post("/change-password", requireAuth, async (req, res) => {
     }
 
     const newHash = await hashPassword(newPassword);
-    // Issue the new token first so its `iat` is known, then set
-    // password_changed_at to that exact second. This avoids the previous
-    // workaround of setting changed_at to now()-1s (which left a 1-second
-    // window where the old token was still valid).
-    const now = Math.floor(Date.now() / 1000);
-    const changedAt = new Date(now * 1000).toISOString();
+    const changedAt = new Date().toISOString();
+    // Invalidate every session issued before this change by incrementing the
+    // user's session version FIRST, then writing the new password. The token
+    // minted below embeds the new version (VFD-06). No timestamps are
+    // compared, so a change and the old token's `iat` landing in the same
+    // second can no longer let the old token survive.
+    const newVersion = await bumpSessionVersion(userId);
     await dbExecute("UPDATE users SET password_hash = $1, password = '', password_changed_at = $2 WHERE id = $3", [newHash, changedAt, userId]);
 
-    issueToken(res, user);
+    issueToken(res, user, newVersion);
     await recordAuditEvent({ actorId: userId, actorType: user.role === "admin" ? "admin" : "user", action: "auth.password_change", targetType: "user", targetId: userId, outcome: "success" });
     return res.json({ success: true });
   } catch (err) {
@@ -266,46 +295,56 @@ router.post("/change-password", requireAuth, async (req, res) => {
   }
 });
 
+// Rate limiters for the password-reset flow — scoped so they don't share
+// counters with the general API or login limiters.
+// forgot-password: 5 requests per IP per 15 minutes (bcrypt work is expensive).
+// reset-password:  10 requests per IP per 15 minutes.
+const forgotPasswordLimiter = rateLimit(5, 15 * 60_000, "forgot-password");
+const resetPasswordLimiter  = rateLimit(10, 15 * 60_000, "reset-password");
+
 /**
  * POST /api/auth/forgot-password
  *
- * Initiates a password reset. Because this prototype has no email
- * infrastructure, it generates a single-use token and returns it directly
- * in the response body (developer/admin use only). In a real deployment this
- * token would be e-mailed and the endpoint would always return 200 to avoid
- * user enumeration.
+ * Initiates a password reset.
  *
- * Token lifetime: 1 hour. Stored as a bcrypt hash of the random bytes so a
- * database read cannot be directly replayed.
+ * Security properties:
+ *   - Response body is IDENTICAL whether or not the account exists (prevents
+ *     account enumeration).
+ *   - The raw token is NEVER returned in the HTTP response or logged to any
+ *     output visible over the network.
+ *   - When RESET_TOKEN_DELIVERY=log the raw token is written to stderr for
+ *     local development and testing only. In all other configurations the
+ *     token is delivered through an out-of-band channel (not yet wired) and
+ *     the endpoint fails closed: the token is stored hashed but unreachable
+ *     until a delivery channel is configured.
+ *   - Token lifetime: 1 hour.
+ *   - Stored as a bcrypt hash (cost 10); a DB read cannot replay the token.
+ *   - Rate-limited: 5 requests per IP per 15 minutes.
  */
-router.post("/forgot-password", async (req, res) => {
+router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
+  // Canonical response — same body regardless of whether the account exists.
+  const CANONICAL_RESPONSE = {
+    success: true,
+    message: "If an account with that email exists, a reset link has been issued.",
+  };
+
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   if (!email) {
+    // Validation error leaks nothing about account existence.
     return res.status(400).json({ error: { message: "Email is required." } });
   }
 
   try {
     const user = await dbQueryOne<any>("SELECT id, email, name FROM users WHERE LOWER(email) = $1", [email]);
 
-    // Always return 200 — do not reveal whether the account exists.
+    // Always return the canonical response — do not reveal account existence.
     if (!user) {
-      return res.status(200).json({
-        success: true,
-        message: "If an account with that email exists, a reset token has been issued.",
-      });
+      return res.status(200).json(CANONICAL_RESPONSE);
     }
 
     const rawToken = crypto.randomBytes(32).toString("hex");
     const tokenHash = await bcrypt.hash(rawToken, 10);
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-
-    // Persist: add columns on first use (additive migration pattern used throughout).
-    try {
-      await dbExecute("ALTER TABLE users ADD COLUMN reset_token_hash TEXT", []);
-    } catch { /* already exists */ }
-    try {
-      await dbExecute("ALTER TABLE users ADD COLUMN reset_token_expires_at TEXT", []);
-    } catch { /* already exists */ }
 
     await dbExecute(
       "UPDATE users SET reset_token_hash = $1, reset_token_expires_at = $2 WHERE id = $3",
@@ -313,26 +352,27 @@ router.post("/forgot-password", async (req, res) => {
     );
 
     await recordAuditEvent({
-      actorId: user.id,
-      actorType: "user",
+      actorId: user.id, actorType: "user",
       action: "auth.forgot_password.requested",
-      targetType: "user",
-      targetId: user.id,
-      outcome: "success",
+      targetType: "user", targetId: user.id, outcome: "success",
     });
 
-    // No email service: return the token directly.
-    // A real deployment must replace this with an email send and remove the
-    // token from the response body.
-    console.log(`[Auth] Password reset token issued for ${user.email} (no email service configured)`);
-    return res.status(200).json({
-      success: true,
-      message: "If an account with that email exists, a reset token has been issued.",
-      // NOTE: included only because there is no email infrastructure.
-      // Remove this field and send the token by email before any public deployment.
-      _devResetToken: rawToken,
-      _devNote: "No email service is configured. This token is returned directly for development use only.",
-    });
+    // Delivery: the raw token is ONLY written to stderr when
+    // RESET_TOKEN_DELIVERY=log AND NODE_ENV is not production. This prevents
+    // accidental token exposure if the variable is set on a staging or CI
+    // deployment that uses production-mode NODE_ENV. In production the
+    // endpoint always fails closed — the token is stored hashed and
+    // unreachable until a real email provider is wired.
+    if (
+      process.env.RESET_TOKEN_DELIVERY === "log" &&
+      process.env.NODE_ENV !== "production"
+    ) {
+      process.stderr.write(
+        `[Auth:dev] reset-token user=${user.id} token=${rawToken}\n`
+      );
+    }
+    // No token in HTTP response under any configuration.
+    return res.status(200).json(CANONICAL_RESPONSE);
   } catch (err) {
     console.error("[Auth] Forgot password failed:", err);
     return res.status(500).json({ error: { message: "Could not process the request." } });
@@ -343,8 +383,18 @@ router.post("/forgot-password", async (req, res) => {
  * POST /api/auth/reset-password
  *
  * Consumes the token issued by /forgot-password and sets a new password.
+ *
+ * Security properties:
+ *   - Expiry checked before bcrypt compare (fast-path rejection).
+ *   - Token hash cleared atomically in the same UPDATE that sets the new
+ *     password — concurrent reuse attempts fail because the second bcrypt
+ *     compare fires against NULL (no hash).
+ *   - The user's session_version is bumped after the guarded UPDATE, so every
+ *     pre-reset session is invalidated while the token minted by this same
+ *     response (carrying the new version) remains valid.
+ *   - Rate-limited: 10 requests per IP per 15 minutes.
  */
-router.post("/reset-password", async (req, res) => {
+router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
   const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
@@ -361,12 +411,14 @@ router.post("/reset-password", async (req, res) => {
       [email]
     );
 
+    // Uniform error — do not distinguish "account not found" from "bad token".
     if (!user || !user.reset_token_hash) {
       return res.status(400).json({ error: { message: "Invalid or expired reset token." } });
     }
 
+    // Expiry check before bcrypt work.
     if (!user.reset_token_expires_at || new Date(user.reset_token_expires_at) < new Date()) {
-      return res.status(400).json({ error: { message: "Reset token has expired." } });
+      return res.status(400).json({ error: { message: "Invalid or expired reset token." } });
     }
 
     const tokenValid = await bcrypt.compare(token, user.reset_token_hash);
@@ -375,22 +427,44 @@ router.post("/reset-password", async (req, res) => {
     }
 
     const newHash = await hashPassword(newPassword);
+    // The token columns are cleared atomically in the same statement that sets
+    // the new password, using two WHERE guards:
+    // - `reset_token_hash = $4` binds the UPDATE to the exact hash the caller
+    //   proved knowledge of via bcrypt.compare, so a concurrent forgot-password
+    //   that replaced the hash cannot be consumed by this request.
+    // - `reset_token_expires_at > now()` re-checks expiry inside the UPDATE,
+    //   closing the window where expiry elapses between our SELECT and UPDATE.
+    // If either guard fails, rowCount is 0 → reject.
     const changedAt = new Date().toISOString();
-    await dbExecute(
-      "UPDATE users SET password_hash = $1, password = '', password_changed_at = $2, reset_token_hash = NULL, reset_token_expires_at = NULL WHERE id = $3",
-      [newHash, changedAt, user.id]
+    const result = await dbExecute(
+      `UPDATE users
+          SET password_hash = $1,
+              password = '',
+              password_changed_at = $2,
+              reset_token_hash = NULL,
+              reset_token_expires_at = NULL
+        WHERE id = $3
+          AND reset_token_hash = $4
+          AND reset_token_expires_at > $5`,
+      [newHash, changedAt, user.id, user.reset_token_hash, new Date().toISOString()]
     );
+    if (result.rowCount === 0) {
+      return res.status(400).json({ error: { message: "Invalid or expired reset token." } });
+    }
+
+    // Bump ONLY after the guarded UPDATE succeeded, so a rejected token never
+    // invalidates anyone's sessions. Every pre-reset token then carries a
+    // stale `ver`; the token returned below embeds the new value and lives on.
+    const newVersion = await bumpSessionVersion(user.id);
 
     await recordAuditEvent({
       actorId: user.id,
       actorType: user.role === "admin" ? "admin" : "user",
       action: "auth.reset_password",
-      targetType: "user",
-      targetId: user.id,
-      outcome: "success",
+      targetType: "user", targetId: user.id, outcome: "success",
     });
 
-    issueToken(res, user);
+    issueToken(res, user, newVersion);
     return res.json({ success: true });
   } catch (err) {
     console.error("[Auth] Reset password failed:", err);

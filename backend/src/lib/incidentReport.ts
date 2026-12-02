@@ -162,6 +162,11 @@ const numOrNull = (v: unknown): number | null =>
 const strOrNull = (v: unknown): string | null =>
   typeof v === "string" && v.length > 0 ? v : null;
 
+// SQLite stores BOOLEAN as INTEGER 0/1 (PG migration 005 uses BOOLEAN).
+// Normalise both shapes so `false` stays false instead of collapsing to null.
+const boolOrNull = (v: unknown): boolean | null =>
+  typeof v === "boolean" ? v : v === 1 || v === 0 ? v === 1 : null;
+
 /**
  * Normalize persisted confidence to a display string.
  * Stored values are fractions (0.91) or percents (97.7) depending on source.
@@ -287,7 +292,7 @@ export async function getOrCreateIncidentReport(
       modelId: strOrNull(e.model_id),
       modelVersion: strOrNull(e.model_version),
       actualModel: strOrNull(e.actual_model),
-      modelFallback: typeof e.model_fallback === "boolean" ? e.model_fallback : null,
+      modelFallback: boolOrNull(e.model_fallback),
       limitation: strOrNull(e.limitation),
     };
   });

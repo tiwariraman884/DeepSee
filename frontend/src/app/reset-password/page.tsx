@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -188,7 +188,20 @@ function ResetForm() {
 export default function ResetPasswordPage() {
   return (
     <AuthShell>
-      <ResetForm />
+      {/* `useSearchParams()` opts the subtree into client-side rendering. During
+          `next build` the page is prerendered, and without a Suspense boundary
+          Next.js aborts the build with "Error occurred prerendering page
+          /reset-password". The boundary is what makes prerendering legal; the
+          form itself is unchanged. */}
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center py-16 text-sm text-white/50">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading…
+          </div>
+        }
+      >
+        <ResetForm />
+      </Suspense>
     </AuthShell>
   );
 }

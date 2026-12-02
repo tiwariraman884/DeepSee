@@ -322,7 +322,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     // Check if we already have an EventSource attached to window to prevent duplicates
     if ((window as any)._sensorSSE) return;
 
-    const sse = new EventSource("/api/sensors/live");
+    // Authenticated feed (VFD-05) — the session cookie must be sent.
+    const sse = new EventSource("/api/sensors/live", { withCredentials: true });
     (window as any)._sensorSSE = sse;
 
     // Without this, a dropped/proxied connection (e.g. dev-server reload) leaves

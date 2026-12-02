@@ -1,4 +1,7 @@
 {
+  "$deprecated": true,
+  "$supersededBy": "data/scientific/canonical/canonical_manifest.json",
+  "$reason": "VFD-03/VFD-04: the manifest states one shared dev_val window (10-15..10-20), but the CSV applied a 1-day window to elksmwq (96 rows) and a 6-day window to cbvtcwq (576 rows). The declared temporal boundary is not the boundary actually used, and RC2 reports different row counts (2877/1391) under the same partition names. Retained unmodified for audit only.",
   "generatedAt": "2026-11-30T21:40:18Z",
   "scope": "dataset preparation only \u2014 no training, no threshold tuning, no artifact changes",
   "features": [

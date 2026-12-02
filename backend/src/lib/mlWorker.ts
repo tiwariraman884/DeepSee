@@ -78,8 +78,12 @@ class MLWorker extends EventEmitter {
   private readonly MAX_RESTARTS = 5;
   /** True after an explicit stop() — suppresses the auto-restart on exit. */
   private stopped = false;
+  private generation = 0;
+  private restartTimer: NodeJS.Timeout | null = null;
   /** Resolves the current start() promise via the ready handshake. */
   private resolveReady: (() => void) | null = null;
+  /** Rejects the current start() promise exactly once (startup failures). */
+  private rejectReady: ((err: Error) => void) | null = null;
 
   constructor() {
     super();
@@ -88,7 +92,35 @@ class MLWorker extends EventEmitter {
   }
 
   /** Start the Python ML server process */
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    if (this.ready && !this.stopped) return Promise.resolve();
+    if (this.startPromise) return this.startPromise;
+
+    if (this.process) {
+      return Promise.reject(
+        new Error("Previous ML worker is still terminating")
+      );
+    }
+
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+
+    this.stopped = false;
+    const generation = ++this.generation;
+
+    const tracked = this.startInternal(generation).finally(() => {
+      if (this.startPromise === tracked) {
+        this.startPromise = null;
+      }
+    });
+
+    this.startPromise = tracked;
+    return tracked;
+  }
+
+  private async startInternal(generation: number): Promise<void> {
     // Vercel injects ML_URL at runtime from the backend's private binding.
     if (mlServiceEnabled()) {
       const response = await fetch(new URL("/health", `${mlServiceUrl()}/`), {
@@ -99,8 +131,10 @@ class MLWorker extends EventEmitter {
       if (data.status !== "ok" || (data.modelAvailable !== true && data.anomalyModel !== true)) {
         throw new Error("Remote ML anomaly model unavailable");
       }
+      if (generation !== this.generation || this.stopped) {
+        throw new Error("ML startup cancelled");
+      }
       this.ready = true;
-      this.stopped = false;
       return;
     }
     return new Promise((resolve, reject) => {
@@ -112,7 +146,13 @@ class MLWorker extends EventEmitter {
       });
 
       // ── stdout handler ─────────────────────────────────────────────────────
-      this.process.stdout.on("data", (chunk: Buffer) => {
+      const child = this.process;
+      this.buffer = "";
+
+      child.stdout.on("data", (chunk: Buffer) => {
+        if (this.process !== child ||
+            this.stopped ||
+            generation !== this.generation) return;
         this.buffer += chunk.toString();
         const lines = this.buffer.split("\n");
         this.buffer = lines.pop() ?? "";   // Keep incomplete line in buffer
@@ -123,6 +163,7 @@ class MLWorker extends EventEmitter {
             const msg = JSON.parse(line);
 
             if (msg.type === "ready") {
+              if (!this.resolveReady) return;
               this.ready = true;
               this.restartAttempts = 0;
               console.log(`[MLWorker] ✅ Python ML Server READY — model loaded in RAM (${msg.model})`);
@@ -166,55 +207,89 @@ class MLWorker extends EventEmitter {
       });
 
       // ── Process exit / crash handler ───────────────────────────────────────
-      this.process.on("exit", (code, signal) => {
+      const finish = (code: number | null, signal: string | null) => {
+        if (this.process !== child) return;
+
+        this.process = null;
         this.ready = false;
-        console.warn(`[MLWorker] Python process exited (code=${code}, signal=${signal})`);
+        this.buffer = "";
 
-        // Reject all pending requests
-        for (const [id, pending] of this.pendingRequests) {
-          clearTimeout(pending.timeout);
-          pending.reject(new Error("ML worker crashed"));
-          this.pendingRequests.delete(id);
+        this.rejectReady?.(
+          new Error("ML worker exited before startup completed")
+        );
+
+        this.failPending("ML worker crashed");
+
+        console.warn(
+          "[MLWorker] Python process exited", code, signal
+        );
+
+        if (this.stopped || generation !== this.generation) return;
+
+        if (this.restartAttempts >= this.MAX_RESTARTS) {
+          console.error("[MLWorker] Max restarts reached");
+          return;
         }
 
-        // Auto-restart (like a Kubernetes pod restart policy)
-        if (this.stopped) return; // explicit shutdown — do not respawn
-        if (this.restartAttempts < this.MAX_RESTARTS) {
-          this.restartAttempts++;
-          const delay = Math.min(1000 * this.restartAttempts, 10000);
-          console.log(`[MLWorker] Restarting in ${delay}ms (attempt ${this.restartAttempts}/${this.MAX_RESTARTS})...`);
-          // Track the restart in `startPromise` exactly as ensureStarted() does.
-          // The bare `this.start().catch(...)` here left startPromise null, so
-          // getLifecycleState() reported "unavailable" while a restart was in
-          // flight and a concurrent ensureStarted() could spawn a SECOND Python
-          // process — two processes sharing one stdin/stdout protocol.
-          setTimeout(() => {
-            if (this.stopped) return;
-            this.startPromise = this.start()
-              .catch((err) => { console.error("[MLWorker] Restart failed:", err?.message ?? err); })
-              .finally(() => { this.startPromise = null; });
-          }, delay).unref?.();
-        } else {
-          console.error("[MLWorker] Max restarts reached. Giving up.");
-        }
-      });
+        if (this.restartTimer) return;
 
-      this.process.on("error", (err) => {
-        console.error("[MLWorker] Process error:", err.message);
-        reject(err);
-      });
+        this.restartAttempts++;
+        const delay = Math.min(1000 * this.restartAttempts, 10000);
+
+        this.restartTimer = setTimeout(() => {
+          this.restartTimer = null;
+          if (this.stopped) return;
+
+          void this.start().catch(err => {
+            console.error("[MLWorker] Restart failed:", err.message);
+          });
+        }, delay);
+
+        this.restartTimer.unref?.();
+      };
+
+      child.once("exit", finish);
+      child.once("close", finish);
+
+      const fail = (err: Error) => {
+        if (this.process !== child || this.stopped) return;
+
+        this.ready = false;
+        this.rejectReady?.(err);
+        this.failPending(err.message);
+
+        // A failed spawn emits close even when exit is absent.
+        // Do not start another child until termination is observed.
+        if (child.pid !== undefined) {
+          try { child.kill("SIGTERM"); } catch { /* closing */ }
+        }
+      };
+
+      child.on("error", fail);
+      child.stdin.on("error", fail);
 
       // Timeout if model doesn't load in 30s — unref'd and cleared on ready
       // so it never keeps the event loop alive after a successful startup.
       const loadTimeout = setTimeout(() => {
         if (!this.ready) {
-          reject(new Error("[MLWorker] Timeout: Python server did not become ready in 30s"));
+          this.rejectReady?.(
+            new Error("[MLWorker] Timeout: Python server did not become ready in 30s")
+          );
+          try { child.kill("SIGTERM"); } catch { /* closing */ }
         }
       }, 30000);
       loadTimeout.unref?.();
       this.resolveReady = () => {
         clearTimeout(loadTimeout);
         resolve();
+        this.resolveReady = null;
+        this.rejectReady = null;
+      };
+      this.rejectReady = (err: Error) => {
+        clearTimeout(loadTimeout);
+        reject(err);
+        this.resolveReady = null;
+        this.rejectReady = null;
       };
     });
   }
@@ -226,11 +301,7 @@ class MLWorker extends EventEmitter {
    * instead of a silent `status: "error"` reply.
    */
   ensureStarted(): Promise<void> {
-    if (this.ready) return Promise.resolve();
-    if (!this.startPromise) {
-      this.startPromise = this.start().finally(() => { this.startPromise = null; });
-    }
-    return this.startPromise;
+    return this.start();
   }
 
   /** Predict (async, sub-5ms once model is in RAM) */
@@ -246,6 +317,20 @@ class MLWorker extends EventEmitter {
           input,
           Math.max(timeoutMs, 30000)
         );
+        if (
+          result.status === "not_applicable" ||
+          (result.status === "success" &&
+            result.applicability === "MODEL_NOT_APPLICABLE")
+        ) {
+          return {
+            ...result,
+            status: "not_applicable",
+            applicability: "MODEL_NOT_APPLICABLE",
+            isAnomaly: false,
+            latency_ms: Date.now() - t0
+          };
+        }
+
         if (result.status !== "success" || typeof result.isAnomaly !== "boolean") {
           throw new Error("Invalid remote ML prediction");
         }
@@ -278,8 +363,36 @@ class MLWorker extends EventEmitter {
       this.pendingRequests.set(id, { resolve, reject, timeout });
 
       const payload = JSON.stringify({ id, ...input }) + "\n";
-      this.process!.stdin.write(payload);
+      try {
+        this.process!.stdin.write(payload);
+      } catch (err: any) {
+        clearTimeout(timeout);
+        this.pendingRequests.delete(id);
+
+        resolve({
+          isAnomaly: false,
+          score: 0,
+          status: "error",
+          latency_ms: 0,
+          message: err.message
+        });
+      }
     });
+  }
+
+  private failPending(message: string): void {
+    for (const [id, pending] of this.pendingRequests) {
+      clearTimeout(pending.timeout);
+      this.pendingRequests.delete(id);
+
+      pending.resolve({
+        isAnomaly: false,
+        score: 0,
+        status: "error",
+        latency_ms: 0,
+        message
+      });
+    }
   }
 
   isReady(): boolean {
@@ -294,39 +407,36 @@ class MLWorker extends EventEmitter {
   getLifecycleState(): "ready" | "starting" | "unavailable" {
     if (this.ready) return "ready";
     if (mlServiceEnabled()) return this.startPromise ? "starting" : "unavailable";
-    if (this.startPromise !== null || (this.process !== null && !this.stopped)) return "starting";
+    if (!this.stopped && (this.startPromise || this.restartTimer)) return "starting";
     return "unavailable";
   }
 
   stop(): void {
-    if (mlServiceEnabled()) {
-      this.ready = false;
-      this.stopped = true;
-      return;
-    }
-    if (this.process) {
-      this.stopped = true; // exit handler must not auto-restart
-      const child = this.process;
-      this.process = null;
-      this.ready = false;
+    this.stopped = true;
+    this.generation++;
+    this.ready = false;
 
-      // Order matters on Windows: SIGTERM is emulated as TerminateProcess, and
-      // destroying the parent's ends of the pipes first avoids EPIPE noise from
-      // the dying child's writes.
-      //
-      // `.unref()` alone was NOT sufficient and is why Jest kept printing
-      // "did not exit one second after the test run": unref only removes the
-      // handle from the event-loop ref count, it does not close the socket. Two
-      // pipe sockets stayed open after every stop(). `.destroy()` / `.end()`
-      // actually release them. unref() is kept as a belt-and-braces measure for
-      // older Node versions where destroy() is not on the type.
-      try { child.stdin?.end(); } catch { /* already closed */ }
-      try { child.stdin?.destroy(); } catch { /* already destroyed */ }
-      try { child.stdout?.destroy(); } catch { /* already destroyed */ }
-      try { child.stderr?.destroy(); } catch { /* already destroyed */ }
-      try { child.unref?.(); } catch { /* already unref'd */ }
-      try { child.kill("SIGTERM"); } catch { /* already exited */ }
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
     }
+
+    this.rejectReady?.(new Error("ML worker stopped"));
+    this.startPromise = null;
+
+    this.failPending("ML worker stopped");
+
+    const child = this.process;
+    if (!child) return;
+
+    // Keep the child reference until exit/close, preventing
+    // overlapping processes during shutdown.
+    try { child.stdin?.end(); } catch {}
+    try { child.stdin?.destroy(); } catch {}
+    try { child.stdout?.destroy(); } catch {}
+    try { child.stderr?.destroy(); } catch {}
+    try { child.unref?.(); } catch {}
+    try { child.kill("SIGTERM"); } catch {}
   }
 }
 

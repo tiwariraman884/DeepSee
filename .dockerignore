@@ -29,3 +29,23 @@ README.md
 .dockerignore
 docker-compose.yml
 Dockerfile
+
+backend/node_modules
+
+# REC-07: local diagnostic artifacts
+.vfd09_*
+scripts/vfd09_*
+scripts/d5d6d10.py
+scripts/d7d8d9.py
+scripts/d9check.py
+scripts/hashtest.js
+scripts/t2debug.py
+scripts/t2debug2.py
+scripts/timed_debug.py
+scripts/updatepw.js
+docs/d7d8d9.txt
+docs/performance_test.txt
+docs/revocation.txt
+docs/tel.txt
+docs/telemetry_output.txt
+docs/telemetry_run.txt

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.0.0",
+  "purpose": "Historical audit record for the VFD-10 candidate artifact deduplication.",
+  "checkedAt": "2026-12-01",
+  "finding": "Two candidate artifacts were byte-identical (same SHA-256, same size). One canonical copy was retained; the redundant copy was removed. No retraining occurred and no model content changed.",
+  "identical": true,
+  "retained": {
+    "path": "ml/rc2_candidate_coastal_model.pkl",
+    "sha256": "e849d026a37e6316dff1d19709195a5c8f5e57f4098e29f13f0a17f3e20b432e",
+    "bytes": 4315,
+    "status": "retained — canonical candidate artifact",
+    "note": "CANDIDATE ONLY. Not promoted into production. ml/coastal_anomaly_model.pkl is untouched."
+  },
+  "removed": {
+    "path": "data/scientific/fpc016_rc2/fpc016_rc2_comparison_candidate.pkl",
+    "sha256": "e849d026a37e6316dff1d19709195a5c8f5e57f4098e29f13f0a17f3e20b432e",
+    "bytes": 4315,
+    "status": "removed — byte-identical duplicate",
+    "reason": "Second joblib.dump of the same artifact object into the report directory. Keeping it risked the two copies drifting apart and being cited as independent evidence."
+  },
+  "bytesReclaimed": 4315,
+  "referencesUpdated": [
+    {
+      "file": "scripts/fpc016_rc2_model_comparison.py",
+      "change": "Stopped writing the duplicate path; only the canonical candidate path is written, with a comment pointing at this record."
+    }
+  ],
+  "referencesCheckedNotRequiringChange": [
+    { "file": "ml/model_registry.json", "why": "Does not reference the candidate artifact; only production/fallback models are registered." },
+    { "file": "ml/verify_artifacts.py", "why": "Checks anomaly_model.pkl and dataset files only." },
+    { "file": "backend/src/lib/mlRegistry.ts", "why": "Resolves artifact paths from model_registry.json; no candidate entry exists." }
+  ],
+  "productionModelChecksums": {
+    "ml/coastal_anomaly_model.pkl": "54b7742541556b32e7fc7ac49d5637f2ffc64e4f3f657e8d0cae9b6d9d930c8b",
+    "ml/anomaly_model.pkl": "3e92f06b1069564e40ba978d6555ecd25e9f619e77eee33d97fb02d6b5b03941",
+    "note": "Unchanged by this deduplication."
+  }
+}

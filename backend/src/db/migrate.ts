@@ -53,6 +53,26 @@ export async function runPgMigrations(schemaOverride?: string): Promise<string[]
     );
     const applied = new Set(existingRows.rows.map((r) => r.version));
 
+    // Guard: two migration files sharing a version prefix means one of them is
+    // silently skipped depending on filename sort order (`.sort()` from
+    // A-Z). That is exactly how 006_s08_session_revocation.sql was skipped on
+    // every database that had already applied 006_vfd08_password_reset.sql —
+    // `revoked_sessions` was never created. Fail loudly instead of silently
+    // dropping schema. Never renumber an ALREADY-APPLIED file to fix this:
+    // give the new file the next free version.
+    const versions = new Map<string, string>();
+    for (const file of files) {
+      const v = file.split("_")[0];
+      const prior = versions.get(v);
+      if (prior) {
+        throw new Error(
+          `Migration version collision: '${v}' is used by both '${prior}' and '${file}'. ` +
+            `Renumber the newer file to the next unused version.`
+        );
+      }
+      versions.set(v, file);
+    }
+
     for (const file of files) {
       const version = file.split("_")[0];
       if (applied.has(version)) continue;

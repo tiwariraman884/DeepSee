@@ -32,6 +32,17 @@ export interface SSEClient {
   res: Response;
   connectedAt: Date;
   lastPing: Date;
+  /**
+   * Session that opened this stream, when the endpoint is authenticated.
+   *
+   * Without this an SSE connection outlives the session that created it: the
+   * revocation check runs only when the request is accepted, so a client that
+   * connected before a logout or password change kept receiving events forever
+   * on an already-open socket. See disconnectSessions().
+   */
+  jti?: string;
+  userId?: string;
+  ver?: number | null;
 }
 
 class SSEManager {
@@ -53,7 +64,7 @@ class SSEManager {
   }
 
   /** Register a new SSE client. Returns null when the connection cap is hit. */
-  addClient(res: Response): string | null {
+  addClient(res: Response, session?: { jti?: string; userId?: string; ver?: number | null }): string | null {
     if (this.clients.size >= MAX_SSE_CLIENTS) {
       // Refuse BEFORE writing SSE headers so the caller can still send a real
       // HTTP status (a 200 with an immediate close looks like a working stream
@@ -73,7 +84,12 @@ class SSEManager {
     res.setHeader("X-Accel-Buffering", "no");   // Nginx buffering off karo
     res.flushHeaders();
 
-    const client: SSEClient = { id, res, connectedAt: new Date(), lastPing: new Date() };
+    const client: SSEClient = {
+      id, res, connectedAt: new Date(), lastPing: new Date(),
+      ...(session?.jti ? { jti: session.jti } : {}),
+      ...(session?.userId ? { userId: session.userId } : {}),
+      ...(session && "ver" in session ? { ver: session.ver } : {}),
+    };
     this.clients.set(id, client);
 
     console.log(`[SSE] Client connected: ${id} (total: ${this.clients.size})`);
@@ -86,6 +102,37 @@ class SSEManager {
     });
 
     return id;
+  }
+
+  /**
+   * Terminate every stream belonging to the given session(s).
+   *
+   * Called after a revocation or a session-version bump so that ALREADY-OPEN
+   * connections stop immediately instead of streaming until the client happens
+   * to reconnect. Matching is by `jti` (one token) or by `userId` (all of a
+   * user's streams, used for password change/reset).
+   */
+  disconnectSessions(criteria: { jti?: string; userId?: string }): number {
+    if (!criteria.jti && !criteria.userId) return 0;
+    let closed = 0;
+    for (const [id, client] of this.clients) {
+      const matches =
+        (criteria.jti && client.jti === criteria.jti) ||
+        (criteria.userId && client.userId === criteria.userId);
+      if (!matches) continue;
+      try {
+        // A `session_revoked` event lets the client stop retrying instead of
+        // treating the close as a network blip and reconnecting in a loop.
+        client.res.write(`event: session_revoked\ndata: ${JSON.stringify({ reason: "session_revoked" })}\n\n`);
+        client.res.end();
+      } catch { /* already gone */ }
+      this.clients.delete(id);
+      closed++;
+    }
+    if (closed > 0) {
+      console.log(`[SSE] Disconnected ${closed} stream(s) for revoked session`);
+    }
+    return closed;
   }
 
   /** Remove a client (called on connection close) */
