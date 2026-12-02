@@ -46,10 +46,9 @@ jobs:
       - name: Build release container images
         env:
           POSTGRES_PASSWORD: ci_build_example_placeholder
-          AUTH_SECRET: ci-build-example-auth-secret-32-bytes-long
         run: |
           docker build -t deepsea-backend:${{ steps.git-meta.outputs.sha }} -f backend/Dockerfile .
-          docker build -t deepsea-frontend:${{ steps.git-meta.outputs.sha }} --build-arg "AUTH_SECRET=${AUTH_SECRET}" -f frontend/Dockerfile .
+          docker build -t deepsea-frontend:${{ steps.git-meta.outputs.sha }} -f frontend/Dockerfile .
 
       - name: Scan release images & generate SPDX SBOMs (Trivy)
         run: |
